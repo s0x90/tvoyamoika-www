@@ -13,5 +13,7 @@
 
 ## Local verification
 
-- Use the pnpm version pinned in `package.json` and install with `pnpm install --frozen-lockfile`. Run `pnpm build` to compile the admin, `pnpm test:coverage` for the Node regression suite, and `pnpm test:e2e` for the Chromium suite. The tests use temporary SQLite databases and loopback HTTP servers.
+- Use the pnpm version pinned in `package.json` and install with `pnpm install --frozen-lockfile`. Run `pnpm build` to compile the admin. Docker builds the admin with pnpm and copies only production dependencies into the runtime image.
+- Run `pnpm test:coverage` for the Node regression suite. The coverage gate in `test/run.js` enforces the configured thresholds and fails when any in-scope JavaScript module is absent from the report.
+- Run `pnpm test:e2e` for Chromium. Each test starts its own loopback server and in-memory SQLite database. This suite exercises the compiled admin entry and the public site with JavaScript disabled. GitHub Actions runs both suites on pull requests and pushes to `master`.
 - Use `docker compose up --build --wait` for the local stack. `/healthz` checks the catalog database and the administrator's compiled assets. The default Compose port is `8086` on loopback. See the README for host development, admin setup, and verified backup commands.
