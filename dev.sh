@@ -11,6 +11,7 @@ case "$command" in
     *) usage >&2; exit 1 ;;
 esac
 [[ $command == logs || $# == 0 ]] || die "Unexpected arguments for dev.sh $command."
+require_local_docker
 
 if [[ ! -f .env.dev ]]; then
     case "$command" in
@@ -19,14 +20,14 @@ if [[ ! -f .env.dev ]]; then
     esac
 fi
 
-compose=(docker compose -p tvoyamoika-dev --env-file .env.dev -f compose.yaml -f compose.dev.yaml)
+compose() { compose_for tvoyamoika-dev .env.dev compose.dev.yaml '' "$@"; }
 case "$command" in
     up|watch)
-        "${compose[@]}" up -d --build --wait --wait-timeout 90
-        "${compose[@]}" port web 3000
-        if [[ $command == watch ]]; then exec "${compose[@]}" watch --no-up; fi
+        compose up -d --build --wait --wait-timeout 90
+        compose port web 3000
+        if [[ $command == watch ]]; then compose watch --no-up; fi
         ;;
-    down) "${compose[@]}" down ;;
-    logs) "${compose[@]}" logs --follow "$@" ;;
-    ps) "${compose[@]}" ps ;;
+    down) compose down ;;
+    logs) compose logs --follow "$@" ;;
+    ps) compose ps ;;
 esac

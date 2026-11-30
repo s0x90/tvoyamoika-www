@@ -1,4 +1,4 @@
-name: tvoyamoika-www
+name: tvoyamoika-local
 services:
   web:
     build: .
