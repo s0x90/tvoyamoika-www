@@ -1,0 +1,133 @@
+import { createHash } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { catalog, maxCatalogPosition } from '../shared/catalog.js'
+
+const starterPrograms = [
+  ['Активная пена', 'Размягчает дорожную грязь перед основной мойкой.', 'foam'],
+  ['Мойка под давлением', 'Смывает пену и загрязнения с кузова и колёс.', 'pressure'],
+  ['Воск', 'Помогает воде быстрее стекать с поверхности кузова.', 'drop'],
+  ['Осмос', 'Финальное ополаскивание очищенной водой уменьшает разводы.', 'osmosis'],
+]
+
+const schemaVersion = 2
+
+function migrate(db) {
+  db.exec('PRAGMA journal_mode = WAL; BEGIN IMMEDIATE;')
+  const { user_version: version } = db.prepare('PRAGMA user_version').get()
+  if (version > schemaVersion) throw new Error('Content database was created by a newer version')
+  if (version === 0) {
+    db.exec(`
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY,
+        collection TEXT NOT NULL CHECK (collection IN ('locations', 'programs')),
+        content TEXT NOT NULL CHECK (json_valid(content)),
+        published INTEGER NOT NULL CHECK (published IN (0, 1)),
+        position INTEGER NOT NULL CHECK (position BETWEEN 0 AND ${maxCatalogPosition}),
+        revision INTEGER NOT NULL DEFAULT 1
+      ) STRICT;
+      CREATE INDEX entries_order ON entries (collection, position, id);
+    `)
+    const seed = db.prepare("INSERT INTO entries (collection, content, published, position) VALUES ('programs', ?, 1, ?)")
+    starterPrograms.forEach(([title, description, icon], index) => {
+      seed.run(JSON.stringify({ title, description, icon, tariff: '' }), (index + 1) * 10)
+    })
+  }
+  if (version < 2) {
+    db.exec(`
+      ALTER TABLE entries ADD COLUMN create_key TEXT;
+      ALTER TABLE entries ADD COLUMN create_fingerprint TEXT;
+      CREATE UNIQUE INDEX entries_create_key ON entries (collection, create_key);
+      PRAGMA user_version = ${schemaVersion};
+    `)
+  }
+  db.exec('COMMIT;')
+}
+
+function contentRepository(db) {
+  const entryColumns = 'id, content, published, position, revision'
+  const byCollection = ' FROM entries WHERE collection = ?'
+  const select = 'SELECT ' + entryColumns + byCollection
+  const all = db.prepare('SELECT ' + entryColumns + ', create_key AS createKey' + byCollection + ' ORDER BY position, id')
+  const publicEntries = db.prepare(select + ' AND published = 1 ORDER BY position, id')
+  const one = db.prepare(select + ' AND id = ?')
+  const byCreateKey = db.prepare(`
+    SELECT ${entryColumns}, create_fingerprint
+    FROM entries WHERE collection = ? AND create_key = ?
+  `)
+  const insert = db.prepare(`
+    INSERT INTO entries (collection, content, published, position, create_key, create_fingerprint)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (collection, create_key) DO NOTHING
+    RETURNING ${entryColumns}
+  `)
+  const readiness = db.prepare('SELECT id FROM entries LIMIT 1')
+  const update = db.prepare(`
+    UPDATE entries
+    SET content = ?, published = ?, position = ?, revision = revision + 1
+    WHERE collection = ? AND id = ? AND revision = ?
+    RETURNING ${entryColumns}
+  `)
+  const readEntry = ({ content, published, ...metadata }) => ({
+    ...JSON.parse(content),
+    ...metadata,
+    published: Boolean(published),
+  })
+
+  return {
+    list(collection, publishedOnly = false) {
+      return (publishedOnly ? publicEntries : all).all(collection).map(readEntry)
+    },
+    create(collection, { content, published, position }, key) {
+      const serialized = JSON.stringify(content)
+      const fingerprint = createHash('sha256').update(JSON.stringify([serialized, published, position])).digest('hex')
+      const entry = insert.get(collection, serialized, Number(published), position, key, fingerprint)
+      if (entry) return { entry: readEntry(entry), created: true }
+
+      const { create_fingerprint: recorded, ...previous } = byCreateKey.get(collection, key)
+      return { entry: recorded === fingerprint ? readEntry(previous) : null, created: false }
+    },
+    update(collection, id, { content, published, position, revision }) {
+      const entry = update.get(JSON.stringify(content), Number(published), position, collection, id, revision)
+      return { entry: entry && readEntry(entry), exists: Boolean(entry ?? one.get(collection, id)) }
+    },
+    ready: () => readiness.get(),
+    close: () => db.close(),
+  }
+}
+
+export function openContent(path) {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+  const db = new DatabaseSync(path, { timeout: 5000 })
+  try {
+    migrate(db)
+    return contentRepository(db)
+  } catch (error) {
+    try {
+      // Closing also rolls back any unfinished migration.
+      db.close()
+    } catch (closeError) {
+      throw new AggregateError([error, closeError], 'Could not initialize or close the content database')
+    }
+    throw error
+  }
+}
+
+export function readSubmission(collection, body, existing) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null
+  if (typeof body.published !== 'boolean' || !Number.isInteger(body.position) ||
+      body.position < 0 || body.position > maxCatalogPosition) return null
+  if (existing && (!Number.isSafeInteger(body.revision) || body.revision < 1)) return null
+
+  const content = {}
+  for (const { key, max, required, options } of catalog[collection].fields) {
+    if (typeof body[key] !== 'string') return null
+    const value = body[key].trim()
+    if (!value.isWellFormed() || value.length > max || (required && !value)) return null
+    if (options && !options.some((option) => option.value === value)) return null
+    content[key] = value
+  }
+
+  return { content, published: body.published, position: body.position, revision: body.revision }
+}

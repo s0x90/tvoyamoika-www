@@ -1,1 +1,64 @@
-# tvoyamoika-www
+# Твоя Мойка
+
+Russian-language website for a self-service car wash. The homepage shows the wash programs, instructions, published locations and FAQ. The Material Design 3 admin manages the site's catalog. The customer account is hosted at [lk.tvoyamoika.ru](https://lk.tvoyamoika.ru).
+
+## Run with Docker Compose
+
+Copy `.env.example` to `.env` and set `ADMIN_PASSWORD` to a unique single-line password of 16–256 characters. Keep literal values in single quotes so Compose preserves characters such as `$` and `#`. An exported shell variable takes precedence over the corresponding `.env` entry. The public site can run with an empty password. Admin sign-in is enabled when the password is set.
+
+```sh
+cp .env.example .env
+docker compose up --build --wait
+docker compose ps
+curl --fail http://127.0.0.1:8086/healthz
+```
+
+- Homepage at <http://127.0.0.1:8086/>.
+- Admin at <http://127.0.0.1:8086/admin>.
+- The default admin username is `admin`. Change it with `ADMIN_USER`.
+- `PORT` changes the loopback port. Set `SECURE_COOKIES=true` when the site is served through an HTTPS reverse proxy.
+- Behind an HTTPS reverse proxy, set `TRUSTED_PROXY_ADDRESSES` to the proxy's source IP as seen by the container, or a comma-separated list of trusted IP addresses and CIDR ranges. Keep the upstream reachable only from the trusted proxy tier. Configure the proxy to replace `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto` with its own values. Leave the setting empty for direct local access. [Express proxy configuration](https://expressjs.com/guide/behind-proxies/)
+- The admin session expires after eight hours or when the web process restarts. Recreate the container with `docker compose up -d` after modifying credentials.
+- The `content` volume stores the SQLite database across container rebuilds and restarts. Keep one web instance for this Compose stack.
+
+## Manage content
+
+Use «Адреса» to add a location with its city and street address. Hours are optional. Enable «Показывать на сайте» to publish it. With this box off, it stays in the admin as a draft. The site builds a map search link from the published address.
+
+Use «Программы» to review the initial wash-program descriptions, add programs and enter verified tariffs. Lower values in «Порядок» appear first. Enter prices together with their unit when applicable, for example a price per minute. The list starts with general descriptions and empty tariffs. The location directory starts empty.
+
+Make a consistent live backup of the content. The command verifies the new snapshot before replacing the previous backup.
+
+```sh
+(
+  set -eu
+  mkdir -p data
+  staged=$(mktemp data/.content-backup.XXXXXX)
+  trap 'rm -f "$staged"' EXIT
+  docker compose exec -T web node --disable-warning=ExperimentalWarning server/backup.js > "$staged"
+  test -s "$staged"
+  mv -f "$staged" data/content-backup.sqlite
+)
+```
+
+## Develop on the host
+
+Requires Node.js 24 or later. Set the same variables in `.env`.
+
+```sh
+npm ci
+npm run build
+node --env-file=.env --disable-warning=ExperimentalWarning server/index.js
+```
+
+The server renders the public site with EJS and serves the compiled Vue/Vuetify admin. Rebuild the admin with `npm run build` after editing its source. Both surfaces read the palette from `shared/brand.js`.
+
+Run `npm test` for the local regression suite. It uses temporary SQLite databases and loopback ports.
+
+## Future hero motion
+
+The homepage's `[data-hero-stage]` encloses the stable opening layout. Mount a future decorative player inside `[data-hero-media]`, alongside the existing responsive picture. The stage owns sizing and the media wrapper owns crop and edge fade. The HTML heading and «Найти мойку» remain outside the player.
+
+Generate the future sequence from the approved opening still so frame zero shares the poster's geometry and framing. Keep the picture visible until a frame is ready. Derive frames from scroll position and add extra scroll space only for the active enhancement. Retain the full static layout when scripts or media fail or the visitor requests reduced motion. The current stage ships with responsive WebP stills and ordinary document scrolling.
+
+The implementation plan and reference review are in [plans/self-service-car-wash.md](plans/self-service-car-wash.md).

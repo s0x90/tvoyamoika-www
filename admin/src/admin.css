@@ -1,0 +1,31 @@
+:root { font-family: Roboto, system-ui, sans-serif; }
+.admin-rail { width: min(70rem, calc(100% - clamp(2rem, 8vw, 6rem))); margin-inline: auto; }
+.admin-top { background: rgb(var(--v-theme-surface)); border-bottom: 1px solid rgb(var(--v-theme-outline-variant)); }
+.top-inner { min-height: 4rem; display: flex; align-items: center; gap: .9rem; }
+.admin-brand { display: inline-flex; gap: .55rem; align-items: center; color: inherit; text-decoration: none; white-space: nowrap; }
+.admin-brand strong { font-size: 1.15rem; font-weight: 700; letter-spacing: -.035em; text-transform: uppercase; }
+.admin-label { color: rgb(var(--v-theme-on-surface-variant)); border-inline-start: 1px solid rgb(var(--v-theme-outline)); padding-inline-start: .9rem; font-size: .95rem; }
+.sign-out { margin-inline-start: auto; }
+.admin-content { padding-block: clamp(1.4rem, 4vw, 3rem); }
+.v-tab, .v-btn { text-transform: none; letter-spacing: 0; }
+.v-tabs { background: rgb(var(--v-theme-surface)); border-bottom: 1px solid rgb(var(--v-theme-outline-variant)); border-radius: .75rem .75rem 0 0; }
+.catalog { margin-top: 1.8rem; }
+.catalog-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.4rem; }
+.catalog h1, .login-card h1 { font-size: clamp(1.55rem, 4vw, 2.1rem); letter-spacing: -.035em; line-height: 1.15; }
+.login-card { margin: clamp(1rem, 8vh, 5rem) auto 0; max-width: 28rem; padding: clamp(1.2rem, 5vw, 2rem); border-color: rgb(var(--v-theme-outline-variant)); }
+.login-form { margin-top: 1.5rem; }
+.catalog-table { border: 1px solid rgb(var(--v-theme-outline-variant)); border-radius: .75rem; }
+.catalog-table thead { background: rgb(var(--v-theme-background)); }
+.catalog-table tbody th { text-align: start; font-weight: 400; overflow-wrap: anywhere; padding-block: .65rem; }
+.catalog-table strong { font-weight: 600; }
+.catalog-table small { display: block; color: rgb(var(--v-theme-on-surface-variant)); font-size: .83rem; margin-top: .22rem; }
+.edit-cell { text-align: end; }
+.empty-row { color: rgb(var(--v-theme-on-surface-variant)); }
+.v-card-title h2 { margin-top: .35rem; font-size: clamp(1.2rem, 3vw, 1.45rem); line-height: 1.25; white-space: normal; }
+.v-card-actions { gap: .5rem; justify-content: flex-end; }
+:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+@media (max-width: 520px) {
+  .admin-label { display: none; }
+  .catalog-table .v-table__wrapper > table > :is(thead, tbody) > tr > :is(th, td) { padding-inline: .6rem; }
+}
