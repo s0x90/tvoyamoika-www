@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,21 +7,16 @@ import test from 'node:test'
 import { adminRequestHeader, idempotencyHeader } from '../shared/admin-contract.js'
 import { makeApp } from '../server/app.js'
 import { brand, colors } from '../shared/brand.js'
-import { credentials, location, temporaryDirectory } from './fixtures.js'
+import { credentials, location, startTestApp, temporaryDirectory } from './fixtures.js'
 
 const { username, password } = credentials
 
-async function start(t, options = {}) {
-  const { app, close } = makeApp({ dbPath: ':memory:', user: username, password, ...options })
-  const server = app.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(async () => {
-    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
-    close()
-  })
-  const base = 'http://127.0.0.1:' + server.address().port
+async function start(t, options, directory) {
+  const { baseURL, stop } = await startTestApp(options)
+  if (directory) directory.beforeRemoval(stop)
+  else t.after(stop)
   function request(path, options) {
-    return fetch(base + path, options)
+    return fetch(baseURL + path, options)
   }
   function admin(path, { method = 'GET', body, cookie, key, headers } = {}) {
     return request('/admin/api' + path, {
@@ -201,25 +195,29 @@ test('retrying an interrupted create returns one row and cannot overwrite its co
 })
 
 test('migrates the original database and keeps public rendering available for legacy malformed text', async (t) => {
-  const dbPath = join(await temporaryDirectory(t), 'v1.sqlite')
-  const initialDb = new DatabaseSync(dbPath)
-  initialDb.exec(`
-    CREATE TABLE entries (
-      id INTEGER PRIMARY KEY,
-      collection TEXT NOT NULL,
-      content TEXT NOT NULL,
-      published INTEGER NOT NULL,
-      position INTEGER NOT NULL,
-      revision INTEGER NOT NULL DEFAULT 1
-    ) STRICT;
-    PRAGMA user_version = 1;
-  `)
+  const directory = await temporaryDirectory(t)
+  const dbPath = join(directory.path, 'v1.sqlite')
   const original = { ...location, address: 'ул. Старая ' + String.fromCharCode(0xd800) }
-  initialDb.prepare('INSERT INTO entries (collection, content, published, position) VALUES (?, ?, 1, 10)')
-    .run('locations', JSON.stringify(original))
-  initialDb.close()
+  const initialDb = new DatabaseSync(dbPath)
+  try {
+    initialDb.exec(`
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY,
+        collection TEXT NOT NULL,
+        content TEXT NOT NULL,
+        published INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1
+      ) STRICT;
+      PRAGMA user_version = 1;
+    `)
+    initialDb.prepare('INSERT INTO entries (collection, content, published, position) VALUES (?, ?, 1, 10)')
+      .run('locations', JSON.stringify(original))
+  } finally {
+    initialDb.close()
+  }
 
-  const { admin, login, request } = await start(t, { dbPath })
+  const { admin, login, request } = await start(t, { dbPath }, directory)
   const home = await request('/')
   assert.equal(home.status, 200)
   assert.match(await home.text(), /%EF%BF%BD/)
@@ -273,11 +271,12 @@ test('admin CSP follows Express routing and parser failures retain their 4xx sta
 })
 
 test('readiness reports missing compiled assets once and recovers when they return', async (t) => {
-  const adminDir = await temporaryDirectory(t)
+  const directory = await temporaryDirectory(t)
+  const adminDir = directory.path
   const entry = 'assets/admin-entry.js'
   const css = 'assets/admin.css'
   const font = 'assets/admin.woff2'
-  for (const directory of ['.vite', 'assets']) await mkdir(join(adminDir, directory))
+  for (const subdirectory of ['.vite', 'assets']) await mkdir(join(adminDir, subdirectory))
   await writeFile(join(adminDir, 'index.html'), '<title>Admin test</title>')
   await writeFile(join(adminDir, '.vite/manifest.json'), JSON.stringify({
     'index.html': { file: entry, css: [css], assets: [font] },
@@ -287,7 +286,7 @@ test('readiness reports missing compiled assets once and recovers when they retu
   await writeFile(join(adminDir, font), '')
 
   const diagnostics = []
-  const { request } = await start(t, { adminDir, logger: { error: (...args) => diagnostics.push(args) } })
+  const { request } = await start(t, { adminDir, logger: { error: (...args) => diagnostics.push(args) } }, directory)
   const ready = await request('/healthz')
   assert.equal(ready.status, 200)
   assert.equal(ready.headers.get('cache-control'), 'no-store')
@@ -312,12 +311,13 @@ test('readiness reports missing compiled assets once and recovers when they retu
 })
 
 test('reports a catalog failure without exposing database errors to users', async (t) => {
-  const dbPath = join(await temporaryDirectory(t), 'catalog.sqlite')
+  const directory = await temporaryDirectory(t)
+  const dbPath = join(directory.path, 'catalog.sqlite')
   const readinessErrors = []
   const { admin, login, request } = await start(t, {
     dbPath,
     logger: { error: (...args) => readinessErrors.push(args) },
-  })
+  }, directory)
   const consoleErrors = t.mock.method(console, 'error', () => {})
   const cookie = await login()
   const db = new DatabaseSync(dbPath)

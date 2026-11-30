@@ -62,7 +62,7 @@ pnpm exec playwright install chromium
 pnpm test:e2e             # Build the admin and run browser tests
 ```
 
-The tests use temporary SQLite databases and loopback ports. The Chromium suite covers the public site with JavaScript disabled and exercises the compiled admin in a browser.
+The Node coverage check counts server, shared, and admin helper JavaScript and fails if any of those files is missing from the report. Chromium exercises the compiled admin entry and the public site with JavaScript disabled. Each browser test uses its own in-memory database and loopback port.
 
 ## Future hero motion
 

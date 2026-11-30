@@ -13,7 +13,10 @@ import { location, temporaryDirectory } from './fixtures.js'
 
 const backupPath = fileURLToPath(new URL('../server/backup.js', import.meta.url))
 const exec = promisify(execFile)
-const runBackup = (env) => exec(process.execPath, ['--disable-warning=ExperimentalWarning', backupPath], { env, encoding: 'buffer' })
+const runBackup = (dbPath, tempDir) => exec(process.execPath, ['--disable-warning=ExperimentalWarning', backupPath], {
+  env: { ...process.env, DB_PATH: dbPath, TMPDIR: tempDir, TMP: tempDir, TEMP: tempDir },
+  encoding: 'buffer',
+})
 
 test('normalizes catalog fields and only returns editable content', () => {
   const { content, published, position, revision } = readSubmission('locations', {
@@ -50,27 +53,33 @@ test('rejects invalid bodies, field values, publication flags, positions and rev
 })
 
 test('persists catalog records across restarts and seeds starter programs only once', async (t) => {
-  const path = join(await temporaryDirectory(t), 'nested', 'catalog.sqlite')
-  const initial = openContent(path)
+  const directory = await temporaryDirectory(t)
+  const path = join(directory.path, 'nested', 'catalog.sqlite')
   const key = randomUUID()
   const submission = readSubmission('locations', { ...location, published: true }, false)
-  const starters = initial.list('programs')
-  assert.equal(starters.length, 4)
-  assert.ok(starters.every(({ published, tariff }) => published && tariff === ''))
-  const { entry } = initial.create('locations', submission, key)
-  initial.close()
+  let starters, entry
+  const initial = openContent(path)
+  try {
+    starters = initial.list('programs')
+    assert.equal(starters.length, 4)
+    assert.ok(starters.every(({ published, tariff }) => published && tariff === ''))
+    entry = initial.create('locations', submission, key).entry
+  } finally {
+    initial.close()
+  }
 
   const reopened = openContent(path)
-  t.after(reopened.close)
+  directory.beforeRemoval(reopened.close)
   assert.deepEqual(reopened.list('programs'), starters)
   assert.deepEqual(reopened.list('locations', true), [entry])
   assert.deepEqual(reopened.create('locations', submission, key), { entry, created: false })
 })
 
 test('refuses databases from a newer version and leaves their version intact', async (t) => {
-  const path = join(await temporaryDirectory(t), 'newer.sqlite')
+  const directory = await temporaryDirectory(t)
+  const path = join(directory.path, 'newer.sqlite')
   const db = new DatabaseSync(path)
-  t.after(() => db.close())
+  directory.beforeRemoval(() => db.close())
   db.exec('PRAGMA user_version = 123')
   assert.throws(() => openContent(path), /created by a newer version/)
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, 123)
@@ -78,16 +87,16 @@ test('refuses databases from a newer version and leaves their version intact', a
 
 test('backs up committed WAL data to a standalone SQLite file and removes temporary snapshots', async (t) => {
   const directory = await temporaryDirectory(t)
-  const scratch = await mkdtemp(join(directory, 'scratch-'))
-  const DB_PATH = join(directory, 'live.sqlite')
-  const live = openContent(DB_PATH)
-  t.after(live.close)
+  const scratch = await mkdtemp(join(directory.path, 'scratch-'))
+  const dbPath = join(directory.path, 'live.sqlite')
+  const live = openContent(dbPath)
+  directory.beforeRemoval(live.close)
   const submission = readSubmission('locations', location, false)
   const { entry } = live.create('locations', submission, randomUUID())
 
-  const { stdout, stderr } = await runBackup({ ...process.env, DB_PATH, TMPDIR: scratch })
+  const { stdout, stderr } = await runBackup(dbPath, scratch)
   assert.equal(stderr.length, 0)
-  const path = join(directory, 'backup.sqlite')
+  const path = join(directory.path, 'backup.sqlite')
   await writeFile(path, stdout)
   const backup = new DatabaseSync(path, { readOnly: true })
   try {
@@ -103,9 +112,9 @@ test('backs up committed WAL data to a standalone SQLite file and removes tempor
 })
 
 test('fails backups with a missing source without emitting a partial file or leaving temporary data', async (t) => {
-  const directory = await temporaryDirectory(t)
-  for (const DB_PATH of ['', join(directory, 'missing.sqlite')]) {
-    await assert.rejects(runBackup({ ...process.env, DB_PATH, TMPDIR: directory }), { code: 1, stdout: Buffer.alloc(0) })
-    assert.deepEqual(await readdir(directory), [])
+  const { path } = await temporaryDirectory(t)
+  for (const dbPath of ['', join(path, 'missing.sqlite')]) {
+    await assert.rejects(runBackup(dbPath, path), { code: 1, stdout: Buffer.alloc(0) })
+    assert.deepEqual(await readdir(path), [])
   }
 })

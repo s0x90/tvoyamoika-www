@@ -1,6 +1,20 @@
-import { expect, test } from '@playwright/test'
+import { expect, test as base } from '@playwright/test'
 import { idempotencyHeader } from '../shared/admin-contract.js'
-import { credentials, location } from '../test/fixtures.js'
+import { credentials, location, startTestApp } from '../test/fixtures.js'
+
+const test = base.extend({
+  baseURL: async ({}, use) => {
+    const { baseURL, stop } = await startTestApp()
+    try {
+      const health = await fetch(baseURL + '/healthz')
+      expect(health.status, 'Readiness requires a compiled admin build').toBe(200)
+      expect(await health.json()).toEqual({ status: 'ok' })
+      await use(baseURL)
+    } finally {
+      await stop()
+    }
+  },
+})
 
 function checkPageErrors(page) {
   const errors = []
@@ -29,7 +43,9 @@ test.describe('public site without JavaScript', () => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Твоя Мойка/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Мойка\s*самообслуживания/)
-    await expect(page.locator('[data-hero-media] img')).toBeVisible()
+    const heroImage = page.locator('[data-hero-media] img')
+    await expect(heroImage).toBeVisible()
+    await expect.poll(() => heroImage.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0)
     await expect(page.getByRole('heading', { name: 'Активная пена' })).toBeVisible()
     await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
     await expect(page).toHaveURL(/#locations$/)
@@ -64,7 +80,9 @@ test('signs in, persists a draft, publishes it, and signs out', async ({ page, r
   await dialog.getByRole('button', { name: 'Сохранить' }).click()
   await expect(page.getByRole('status')).toHaveText('Черновик сохранён.')
   await expect(add).toBeFocused()
-  expect(await (await request.get('/')).text()).not.toContain(draftTitle)
+  const home = await request.get('/')
+  await expect(home).toBeOK()
+  expect(await home.text()).not.toContain(draftTitle)
 
   await page.reload()
   const row = page.getByRole('row').filter({ hasText: draftTitle })
