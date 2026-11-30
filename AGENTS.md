@@ -13,5 +13,5 @@
 
 ## Local verification
 
-- Run `npm run build` to compile the admin and `npm test` for the isolated regression suite. The tests use temporary SQLite databases and loopback HTTP servers.
+- Use the pnpm version pinned in `package.json` and install with `pnpm install --frozen-lockfile`. Run `pnpm build` to compile the admin, `pnpm test:coverage` for the Node regression suite, and `pnpm test:e2e` for the Chromium suite. The tests use temporary SQLite databases and loopback HTTP servers.
 - Use `docker compose up --build --wait` for the local stack. `/healthz` checks the catalog database and the administrator's compiled assets. The default Compose port is `8086` on loopback. See the README for host development, admin setup, and verified backup commands.
