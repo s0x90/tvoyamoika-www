@@ -21,6 +21,30 @@ curl --fail http://127.0.0.1:8086/healthz
 - The admin session expires after eight hours or when the web process restarts. Recreate the container with `docker compose up -d` after modifying credentials.
 - The `content` volume stores the SQLite database across container rebuilds and restarts. Keep one web instance for this Compose stack.
 
+## Deploy behind host Caddy
+
+Run these commands on the Linux deployment host from a checkout of `master`. Use Docker Engine with the Compose plugin (v2.24 or newer), OpenSSL, `curl`, and `flock`. The deployment user needs access to the Docker daemon and permission to run the Caddy setup with `sudo`.
+
+1. Install Caddy as a systemd service if the host doesn't already run it. On Debian or Ubuntu, install the [official Caddy package](https://caddyserver.com/docs/install#debian-ubuntu-raspbian). Point `tvoyamoika.ru` and `www.tvoyamoika.ru` to the host in DNS and allow inbound TCP ports 80 and 443. Any published IPv6 records also need to reach the host.
+2. Run `./install.sh`. On first run it creates a private `.env` with a generated admin password. Read that file on the host and store the password in your password manager. Re-running the installer preserves existing credentials and SQLite content.
+3. Run `./update.sh` for subsequent releases. It requires a clean `master` checkout, fast-forwards to `origin/master`, builds the new image, then waits for `/healthz` before reporting success. A failed build leaves the running container in place. Record a backup before updates so you can recover the SQLite data if a release changes its schema.
+
+Caddy owns the public HTTPS endpoints and obtains and renews both certificates. The installer adds `/etc/caddy/conf.d/tvoyamoika-www.caddy`, preserves other sites, validates the full Caddyfile, and reloads Caddy. It checks `/healthz` over trusted HTTPS for both names. Production uses host networking so Express binds only to `127.0.0.1` and trusts proxy headers from that address. Admin cookies are secure in this configuration.
+
+Set the production port in `.env` and rerun `./install.sh` whenever it changes. If Caddy is managed separately, run `./install.sh --skip-caddy` and point the host TLS proxy at the configured loopback port. Run `docker compose -f compose.yaml -f compose.production.yaml ps` or add `logs web` in place of `ps` to inspect the production service.
+
+## Develop with Docker Compose
+
+```sh
+./dev.sh up       # Start the dev site and wait for readiness
+./dev.sh watch    # Same startup, then rebuild on source edits until Ctrl-C
+./dev.sh logs     # Follow logs
+./dev.sh ps       # Show container status
+./dev.sh down     # Stop containers and keep the dev database
+```
+
+The dev site opens at <http://127.0.0.1:8087/>. The script creates `.env.dev` on first run and uses a separate Compose project and SQLite volume. Set `ADMIN_PASSWORD` in `.env.dev` to enable the dev admin. The `watch` command runs in the foreground. The dev containers keep running until you run `./dev.sh down`.
+
 ## Manage content
 
 Use «Адреса» to add a location with its city and street address. Hours are optional. Enable «Показывать на сайте» to publish it. With this box off, it stays in the admin as a draft. The site builds a map search link from the published address.
