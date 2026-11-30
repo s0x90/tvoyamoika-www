@@ -1,0 +1,149 @@
+import { expect, test } from '@playwright/test'
+import { idempotencyHeader } from '../shared/admin-contract.js'
+import { credentials, location } from '../test/fixtures.js'
+
+function checkPageErrors(page) {
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  return () => expect(errors).toEqual([])
+}
+
+async function signIn(page) {
+  await page.getByLabel('Логин').fill(credentials.username)
+  await page.getByLabel('Пароль').fill(credentials.password)
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Адреса моек' })).toBeVisible()
+}
+
+async function fillLocation(dialog, title) {
+  await dialog.getByLabel('Название').fill(title)
+  await dialog.getByLabel('Город').fill(location.city)
+  await dialog.getByLabel('Улица и номер дома').fill(location.address)
+  await dialog.getByLabel('Часы работы').fill(location.hours)
+}
+
+test.describe('public site without JavaScript', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('renders the homepage, jumps to locations and expands the FAQ', async ({ page }) => {
+    await page.goto('/')
+    await expect(page).toHaveTitle(/Твоя Мойка/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Мойка\s*самообслуживания/)
+    await expect(page.locator('[data-hero-media] img')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Активная пена' })).toBeVisible()
+    await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
+    await expect(page).toHaveURL(/#locations$/)
+    await expect(page.getByRole('heading', { name: 'Найти мойку' })).toBeInViewport()
+
+    const answer = page.getByText('Вы заезжаете в свободный бокс', { exact: false })
+    await expect(answer).toBeHidden()
+    await page.getByText('Как работает мойка самообслуживания?', { exact: true }).click()
+    await expect(answer).toBeVisible()
+  })
+})
+
+test('signs in, persists a draft, publishes it, and signs out', async ({ page, request }) => {
+  const assertNoPageErrors = checkPageErrors(page)
+  await page.goto('/admin')
+  await expect(page).toHaveTitle(/Панель управления/)
+  await expect(page.getByRole('heading', { name: 'Вход в панель управления' })).toBeVisible()
+
+  await page.getByLabel('Логин').fill(credentials.username)
+  await page.getByLabel('Пароль').fill('неверный пароль')
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Неверный логин или пароль.' })).toBeVisible()
+  await expect(page.getByLabel('Пароль')).toHaveValue('')
+  await signIn(page)
+
+  const draftTitle = 'Мойка из браузерного теста'
+  const dialog = page.getByRole('dialog')
+  const add = page.getByRole('button', { name: 'Добавить адрес' })
+  await add.click()
+  await expect(dialog.getByRole('heading')).toBeFocused()
+  await fillLocation(dialog, draftTitle)
+  await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(page.getByRole('status')).toHaveText('Черновик сохранён.')
+  await expect(add).toBeFocused()
+  expect(await (await request.get('/')).text()).not.toContain(draftTitle)
+
+  await page.reload()
+  const row = page.getByRole('row').filter({ hasText: draftTitle })
+  await expect(row).toContainText('Черновик')
+  await row.getByRole('button', { name: 'Редактировать: ' + draftTitle }).click()
+  await expect(dialog.getByLabel('Часы работы')).toHaveValue(location.hours)
+  await dialog.getByRole('checkbox', { name: 'Показывать на сайте' }).check()
+  await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(page.getByRole('status')).toHaveText('Запись опубликована.')
+  await expect(row).toContainText('Опубликовано')
+
+  await page.getByRole('tab', { name: 'Программы' }).click()
+  await expect(page.getByRole('tabpanel')).toContainText('Активная пена')
+  await page.getByRole('button', { name: 'Выйти' }).click()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Вход в панель управления' })).toBeVisible()
+
+  await page.goto('/#locations')
+  const published = page.locator('#locations').getByRole('listitem').filter({ hasText: draftTitle })
+  await expect(published).toContainText(location.hours)
+  const map = await published.getByRole('link', { name: /На карте/ }).getAttribute('href')
+  expect(new URL(map).searchParams.get('text')).toBe(`${location.city}, ${location.address}`)
+  assertNoPageErrors()
+})
+
+test('reconciles a committed create after losing the response and reloading', async ({ page }) => {
+  await page.goto('/admin')
+  await signIn(page)
+
+  const title = 'Запись с прерванным ответом'
+  await page.route('**/admin/api/content/locations', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const response = await route.fetch()
+    expect(response.status()).toBe(201)
+    expect(await route.request().headerValue(idempotencyHeader)).toMatch(/^[\da-f-]{36}$/i)
+    await route.abort('connectionreset')
+  })
+
+  await page.getByRole('button', { name: 'Добавить адрес' }).click()
+  const dialog = page.getByRole('dialog')
+  await fillLocation(dialog, title)
+  await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(dialog.getByRole('alert').filter({ hasText: 'Не удалось связаться с сервером' })).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('status')).toHaveText('Добавленная запись найдена в списке.')
+  await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Добавить адрес' })).toBeEnabled()
+})
+
+test('restores the form and reuses its create key when a request never reached the server', async ({ page }) => {
+  await page.goto('/admin')
+  await signIn(page)
+  const title = 'Адрес после повторной отправки'
+  let key
+  await page.route('**/admin/api/content/locations', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const requestKey = await route.request().headerValue(idempotencyHeader)
+    if (key) {
+      expect(requestKey).toBe(key)
+      await route.continue()
+    } else {
+      expect(requestKey).toMatch(/^[\da-f-]{36}$/i)
+      key = requestKey
+      await route.abort('connectionreset')
+    }
+  })
+
+  const dialog = page.getByRole('dialog')
+  const save = dialog.getByRole('button', { name: 'Сохранить' })
+  await page.getByRole('button', { name: 'Добавить адрес' }).click()
+  await fillLocation(dialog, title)
+  await save.click()
+  await expect(dialog.getByRole('alert').filter({ hasText: 'Не удалось связаться с сервером' })).toBeVisible()
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Продолжить добавление' }).click()
+  await expect(dialog.getByLabel('Название')).toHaveValue(title)
+  await save.click()
+  await expect(page.getByRole('status')).toHaveText('Черновик сохранён.')
+  await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1)
+})

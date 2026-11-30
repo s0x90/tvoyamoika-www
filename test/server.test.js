@@ -1,31 +1,16 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, rm, unlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { adminRequestHeader, idempotencyHeader } from '../shared/admin-contract.js'
 import { makeApp } from '../server/app.js'
+import { brand, colors } from '../shared/brand.js'
+import { credentials, location, temporaryDirectory } from './fixtures.js'
 
-const username = 'test-admin'
-const password = 'password used only by local tests'
-const credentials = { username, password }
-const location = {
-  title: 'Проверка публикации',
-  city: 'Екатеринбург',
-  address: 'Тестовая улица, 17',
-  hours: '08:00–20:00',
-  position: 10,
-  published: false,
-}
-
-async function temporaryDirectory(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'tvoyamoika-test-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
-  return directory
-}
+const { username, password } = credentials
 
 async function start(t, options = {}) {
   const { app, close } = makeApp({ dbPath: ':memory:', user: username, password, ...options })
@@ -59,6 +44,136 @@ async function start(t, options = {}) {
   }
   return { request, admin, login }
 }
+
+test('serves the public homepage, shared palette, static assets, and HTML 404', async (t) => {
+  const { request } = await start(t)
+  const home = await request('/')
+  assert.equal(home.status, 200)
+  assert.equal(home.headers.get('cache-control'), 'no-cache')
+  assert.equal(home.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(home.headers.get('x-powered-by'), null)
+  const html = await home.text()
+  assert.match(html, /<html lang="ru">/)
+  assert.match(html, /Активная пена/)
+  assert.match(html, /Адреса пока не опубликованы/)
+  assert.ok(html.includes(brand.accountUrl))
+
+  const stylesheet = await request('/brand.css')
+  assert.match(stylesheet.headers.get('content-type'), /^text\/css/)
+  const css = await stylesheet.text()
+  for (const [key, value] of Object.entries(colors)) assert.ok(css.includes(`--wash-${key}:${value}`), key)
+
+  const favicon = await request(brand.logoUrl)
+  assert.equal(favicon.status, 200)
+  assert.match(favicon.headers.get('cache-control'), /max-age=3600/)
+  await favicon.arrayBuffer()
+
+  const missing = await request('/missing-page')
+  assert.equal(missing.status, 404)
+  assert.match(await missing.text(), /<h1>Страница не найдена<\/h1>/)
+})
+
+test('requires the admin request header and a live session, rotates the cookie, and clears it on logout', async (t) => {
+  const { request, admin } = await start(t, { secureCookies: true })
+  const rejected = await request('/admin/api/session')
+  assert.equal(rejected.status, 403)
+  assert.equal(rejected.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await (await admin('/session')).json(), { user: null })
+  assert.equal((await admin('/content/locations')).status, 401)
+
+  const incorrect = await admin('/session', { method: 'POST', body: { username, password: 123 } })
+  assert.equal(incorrect.status, 401)
+  assert.equal(incorrect.headers.get('set-cookie'), null)
+
+  const first = await admin('/session', { method: 'POST', body: credentials })
+  assert.equal(first.status, 200)
+  assert.deepEqual(await first.json(), { user: username })
+  const setCookie = first.headers.get('set-cookie')
+  assert.match(setCookie, /^tvoyamoika_admin=[0-9a-f]{64};/)
+  for (const attribute of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/admin', 'Max-Age=28800']) {
+    assert.ok(setCookie.split('; ').includes(attribute), attribute)
+  }
+  const original = setCookie.split(';', 1)[0]
+  assert.deepEqual(await (await admin('/session', { cookie: original })).json(), { user: username })
+
+  const renewed = await admin('/session', { method: 'POST', body: credentials, cookie: original })
+  assert.equal(renewed.status, 200)
+  const cookie = renewed.headers.get('set-cookie').split(';', 1)[0]
+  assert.notEqual(cookie, original)
+  assert.equal((await admin('/content/locations', { cookie: original })).status, 401)
+
+  const loggedOut = await admin('/session', { method: 'DELETE', cookie })
+  assert.equal(loggedOut.status, 204)
+  assert.match(loggedOut.headers.get('set-cookie'), /^tvoyamoika_admin=;.*Expires=Thu, 01 Jan 1970/)
+  assert.deepEqual(await (await admin('/session', { cookie })).json(), { user: null })
+  assert.equal((await admin('/content/locations', { cookie })).status, 401)
+})
+
+test('expires admin sessions after eight hours of monotonic time', async (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const { admin, login } = await start(t)
+  const cookie = await login()
+  now += 8 * 60 * 60 * 1000 - 1
+  assert.deepEqual(await (await admin('/session', { cookie })).json(), { user: username })
+  now++
+  assert.deepEqual(await (await admin('/session', { cookie })).json(), { user: null })
+  assert.equal((await admin('/content/locations', { cookie })).status, 401)
+})
+
+test('keeps the public site available when admin sign-in is disabled', async (t) => {
+  const { request, admin } = await start(t, { password: '' })
+  const response = await admin('/session', { method: 'POST', body: credentials })
+  assert.equal(response.status, 503)
+  assert.equal(response.headers.get('set-cookie'), null)
+  assert.equal((await request('/')).status, 200)
+})
+
+test('rejects invalid catalog writes and returns an API 404 for missing entries and collections', async (t) => {
+  const { admin, login, request } = await start(t)
+  const cookie = await login()
+  assert.equal((await admin('/content/unknown', { cookie })).status, 404)
+  assert.equal((await admin('/unknown', { cookie })).status, 404)
+  assert.equal((await admin('/content/locations', { method: 'POST', body: location, cookie })).status, 400)
+  assert.equal((await admin('/content/locations', { method: 'POST', body: location, cookie, key: 'invalid' })).status, 400)
+  assert.equal((await admin('/content/locations', { method: 'POST', body: {}, cookie })).status, 400)
+
+  for (const [id, body, status] of [['1.5', location, 404], [999, location, 400], [999, { ...location, revision: 1 }, 404]]) {
+    assert.equal((await admin('/content/locations/' + id, { method: 'PUT', body, cookie })).status, status)
+  }
+  const headers = { [adminRequestHeader]: '1', Cookie: cookie, 'Content-Type': 'application/json' }
+  for (const [body, status] of [['{', 400], [JSON.stringify({ title: 'x'.repeat(8192) }), 413]]) {
+    const response = await request('/admin/api/content/locations', { method: 'POST', headers, body })
+    assert.equal(response.status, status)
+    assert.equal(typeof (await response.json()).message, 'string')
+  }
+  assert.deepEqual(await (await admin('/content/locations', { cookie })).json(), [])
+})
+
+test('orders published programs and renders tariffs and operator text safely', async (t) => {
+  const { admin, login, request } = await start(t)
+  const cookie = await login()
+  const draft = { title: 'Скрытый режим', description: 'Описание', icon: 'drop', tariff: '', published: false, position: 0 }
+  const first = { ...draft, title: 'Программа <Тест>', tariff: '20 ₽/мин', published: true }
+  const second = { ...first, title: 'Вторая программа', tariff: '' }
+  const endpoint = '/content/programs'
+  for (const body of [draft, first, second]) {
+    assert.equal((await admin(endpoint, { method: 'POST', body, cookie, key: randomUUID() })).status, 201)
+  }
+  const rows = await (await admin(endpoint, { cookie })).json()
+  assert.deepEqual(rows.slice(0, 3).map(({ title }) => title), [draft.title, first.title, second.title])
+
+  const html = await (await request('/')).text()
+  assert.ok(!html.includes(draft.title))
+  assert.ok(!html.includes(first.title))
+  assert.match(html, /Программа &lt;Тест&gt;[\s\S]*20 ₽\/мин[\s\S]*Вторая программа[\s\S]*Активная пена/)
+
+  for (const row of rows.filter(({ published }) => published)) {
+    const response = await admin(endpoint + '/' + row.id, { method: 'PUT', body: { ...row, published: false }, cookie })
+    assert.equal(response.status, 200)
+  }
+  assert.match(await (await request('/')).text(), /Список программ пока не опубликован/)
+})
 
 test('retrying an interrupted create returns one row and cannot overwrite its content', async (t) => {
   const { admin, login, request } = await start(t)
@@ -173,13 +288,54 @@ test('readiness reports missing compiled assets once and recovers when they retu
 
   const diagnostics = []
   const { request } = await start(t, { adminDir, logger: { error: (...args) => diagnostics.push(args) } })
-  assert.equal((await request('/healthz')).status, 200)
+  const ready = await request('/healthz')
+  assert.equal(ready.status, 200)
+  assert.equal(ready.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await ready.json(), { status: 'ok' })
+  const admin = await request('/admin')
+  assert.equal(admin.status, 200)
+  assert.equal(admin.headers.get('cache-control'), 'no-store')
+  assert.match(await admin.text(), /Admin test/)
+  const asset = await request('/admin/' + entry)
+  assert.equal(asset.status, 200)
+  assert.match(asset.headers.get('cache-control'), /max-age=31536000, immutable/)
+  await asset.text()
+
   await unlink(join(adminDir, font))
-  assert.equal((await request('/healthz')).status, 503)
+  const unavailable = await request('/healthz')
+  assert.equal(unavailable.status, 503)
+  assert.deepEqual(await unavailable.json(), { status: 'unavailable' })
   assert.equal((await request('/healthz')).status, 503)
   assert.deepEqual(diagnostics, [['Readiness check failed', { component: 'admin assets', code: 'ENOENT' }]])
   await writeFile(join(adminDir, font), '')
   assert.equal((await request('/healthz')).status, 200)
+})
+
+test('reports a catalog failure without exposing database errors to users', async (t) => {
+  const dbPath = join(await temporaryDirectory(t), 'catalog.sqlite')
+  const readinessErrors = []
+  const { admin, login, request } = await start(t, {
+    dbPath,
+    logger: { error: (...args) => readinessErrors.push(args) },
+  })
+  const consoleErrors = t.mock.method(console, 'error', () => {})
+  const cookie = await login()
+  const db = new DatabaseSync(dbPath)
+  try {
+    db.exec('DROP TABLE entries')
+  } finally {
+    db.close()
+  }
+
+  assert.equal((await request('/healthz')).status, 503)
+  assert.equal(readinessErrors[0]?.[1].component, 'catalog')
+  const home = await request('/')
+  assert.equal(home.status, 500)
+  assert.match(await home.text(), /<h1>Не удалось загрузить страницу<\/h1>/)
+  const api = await admin('/content/locations', { cookie })
+  assert.equal(api.status, 500)
+  assert.deepEqual(await api.json(), { message: 'Ошибка сервера. Попробуйте позже.' })
+  assert.equal(consoleErrors.mock.callCount(), 2)
 })
 
 test('rejects credential and proxy settings that the login form cannot safely use', () => {

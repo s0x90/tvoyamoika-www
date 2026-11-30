@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@11.5.2",
   "engines": {
     "node": ">=24"
   },
@@ -10,7 +11,9 @@
     "build": "vite build",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --watch --disable-warning=ExperimentalWarning server/index.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "test:coverage": "node --disable-warning=ExperimentalWarning --test --experimental-test-coverage --test-coverage-include='server/*.js' --test-coverage-include='shared/*.js' --test-coverage-include='admin/src/*.js' --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=95 test/*.test.js",
+    "test:e2e": "pnpm build && playwright test"
   },
   "dependencies": {
     "ejs": "3.1.10",
@@ -20,6 +23,7 @@
   "devDependencies": {
     "@fontsource/roboto": "5.3.0",
     "@mdi/js": "7.4.47",
+    "@playwright/test": "1.65.0",
     "@vitejs/plugin-vue": "6.0.10",
     "vite": "8.3.7",
     "vue": "3.5.45",

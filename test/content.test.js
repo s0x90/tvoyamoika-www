@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { openContent, readSubmission } from '../server/content.js'
+import { catalog, maxCatalogPosition } from '../shared/catalog.js'
+import { location, temporaryDirectory } from './fixtures.js'
+
+const backupPath = fileURLToPath(new URL('../server/backup.js', import.meta.url))
+const exec = promisify(execFile)
+const runBackup = (env) => exec(process.execPath, ['--disable-warning=ExperimentalWarning', backupPath], { env, encoding: 'buffer' })
+
+test('normalizes catalog fields and only returns editable content', () => {
+  const { content, published, position, revision } = readSubmission('locations', {
+    ...location, title: `  ${location.title}  `, hours: ' ', id: 9, position: maxCatalogPosition, revision: 2,
+  }, true)
+  assert.deepEqual(content, { title: location.title, city: location.city, address: location.address, hours: '' })
+  assert.deepEqual({ published, position, revision }, { published: false, position: maxCatalogPosition, revision: 2 })
+})
+
+test('rejects invalid bodies, field values, publication flags, positions and revisions', () => {
+  for (const body of [null, 'location', [], { ...location, published: 'true' }]) {
+    assert.equal(readSubmission('locations', body, false), null)
+  }
+  for (const position of [-1, 1.5, '1', maxCatalogPosition + 1]) {
+    assert.equal(readSubmission('locations', { ...location, position }, false), null)
+  }
+  for (const revision of [undefined, 0, 1.5, '1', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(readSubmission('locations', { ...location, revision }, true), null)
+  }
+  for (const { key, max, required } of catalog.locations.fields) {
+    const invalid = [undefined, 1, '\ud800', 'x'.repeat(max + 1)]
+    if (required) invalid.push('   ')
+    for (const value of invalid) {
+      assert.equal(readSubmission('locations', { ...location, [key]: value }, false), null, key)
+    }
+    assert.equal(readSubmission('locations', { ...location, [key]: 'x'.repeat(max) }, false).content[key].length, max)
+  }
+  const program = { title: 'Режим', description: 'Описание', tariff: '', published: true, position: 0 }
+  const iconField = catalog.programs.fields.find(({ key }) => key === 'icon')
+  for (const { value: icon } of iconField.options) {
+    assert.equal(readSubmission('programs', { ...program, icon }, false).content.icon, icon)
+  }
+  assert.equal(readSubmission('programs', { ...program, icon: 'unknown' }, false), null)
+})
+
+test('persists catalog records across restarts and seeds starter programs only once', async (t) => {
+  const path = join(await temporaryDirectory(t), 'nested', 'catalog.sqlite')
+  const initial = openContent(path)
+  const key = randomUUID()
+  const submission = readSubmission('locations', { ...location, published: true }, false)
+  const starters = initial.list('programs')
+  assert.equal(starters.length, 4)
+  assert.ok(starters.every(({ published, tariff }) => published && tariff === ''))
+  const { entry } = initial.create('locations', submission, key)
+  initial.close()
+
+  const reopened = openContent(path)
+  t.after(reopened.close)
+  assert.deepEqual(reopened.list('programs'), starters)
+  assert.deepEqual(reopened.list('locations', true), [entry])
+  assert.deepEqual(reopened.create('locations', submission, key), { entry, created: false })
+})
+
+test('refuses databases from a newer version and leaves their version intact', async (t) => {
+  const path = join(await temporaryDirectory(t), 'newer.sqlite')
+  const db = new DatabaseSync(path)
+  t.after(() => db.close())
+  db.exec('PRAGMA user_version = 123')
+  assert.throws(() => openContent(path), /created by a newer version/)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 123)
+})
+
+test('backs up committed WAL data to a standalone SQLite file and removes temporary snapshots', async (t) => {
+  const directory = await temporaryDirectory(t)
+  const scratch = await mkdtemp(join(directory, 'scratch-'))
+  const DB_PATH = join(directory, 'live.sqlite')
+  const live = openContent(DB_PATH)
+  t.after(live.close)
+  const submission = readSubmission('locations', location, false)
+  const { entry } = live.create('locations', submission, randomUUID())
+
+  const { stdout, stderr } = await runBackup({ ...process.env, DB_PATH, TMPDIR: scratch })
+  assert.equal(stderr.length, 0)
+  const path = join(directory, 'backup.sqlite')
+  await writeFile(path, stdout)
+  const backup = new DatabaseSync(path, { readOnly: true })
+  try {
+    assert.equal(backup.prepare('PRAGMA quick_check').get().quick_check, 'ok')
+    assert.equal(backup.prepare('PRAGMA journal_mode').get().journal_mode, 'delete')
+    const row = backup.prepare('SELECT id, content, published FROM entries WHERE id = ?').get(entry.id)
+    assert.deepEqual(JSON.parse(row.content), submission.content)
+    assert.equal(row.published, 0)
+  } finally {
+    backup.close()
+  }
+  assert.deepEqual(await readdir(scratch), [])
+})
+
+test('fails backups with a missing source without emitting a partial file or leaving temporary data', async (t) => {
+  const directory = await temporaryDirectory(t)
+  for (const DB_PATH of ['', join(directory, 'missing.sqlite')]) {
+    await assert.rejects(runBackup({ ...process.env, DB_PATH, TMPDIR: directory }), { code: 1, stdout: Buffer.alloc(0) })
+    assert.deepEqual(await readdir(directory), [])
+  }
+})

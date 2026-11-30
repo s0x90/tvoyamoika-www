@@ -43,17 +43,26 @@ Make a consistent live backup of the content. The command verifies the new snaps
 
 ## Develop on the host
 
-Requires Node.js 24 or later. Set the same variables in `.env`.
+Requires Node.js 24 or later and the pnpm version pinned in `package.json`. With Corepack installed, run `corepack enable pnpm` to use that version automatically. Set the same variables in `.env`.
 
 ```sh
-npm ci
-npm run build
+pnpm install --frozen-lockfile
+pnpm build
 node --env-file=.env --disable-warning=ExperimentalWarning server/index.js
 ```
 
-The server renders the public site with EJS and serves the compiled Vue/Vuetify admin. Rebuild the admin with `npm run build` after editing its source. Both surfaces read the palette from `shared/brand.js`.
+The server renders the public site with EJS and serves the compiled Vue/Vuetify admin. Rebuild the admin with `pnpm build` after editing its source. Both surfaces read the palette from `shared/brand.js`.
 
-Run `npm test` for the local regression suite. It uses temporary SQLite databases and loopback ports.
+## Run the tests
+
+```sh
+pnpm test                 # Node unit and integration tests
+pnpm test:coverage        # Same tests with coverage thresholds
+pnpm exec playwright install chromium
+pnpm test:e2e             # Build the admin and run browser tests
+```
+
+The tests use temporary SQLite databases and loopback ports. The Chromium suite covers the public site with JavaScript disabled and exercises the compiled admin in a browser.
 
 ## Future hero motion
 

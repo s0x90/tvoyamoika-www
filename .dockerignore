@@ -2,8 +2,10 @@
 .agents
 plugins
 node_modules
+.pnpm-store
 dist
 data
+test-results
 .env*
 plans
 .DS_Store
