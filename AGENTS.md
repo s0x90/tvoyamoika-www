@@ -11,6 +11,10 @@
 
 - The opening is a responsive static picture. Mount future decorative motion inside `[data-hero-media]` within `[data-hero-stage]`. Keep the heading and location link in HTML. Match frame zero to the poster and retain a complete still layout for reduced motion and failed initialization.
 
+## Repository tools
+
+- The Codex marketplace in `.agents/plugins/marketplace.json` loads the `build-web-apps` plugin from `plugins/build-web-apps`. Both directories are excluded from the Docker build context.
+
 ## Local verification
 
 - Use the pnpm version pinned in `package.json` and install with `pnpm install --frozen-lockfile`. Run `pnpm build` to compile the admin. Docker builds the admin with pnpm and copies only production dependencies into the runtime image.

@@ -1,0 +1,20 @@
+{
+  "name": "codex-marketplace-tvoyamoika-ru-2cbd09ad",
+  "interface": {
+    "displayName": "Codex Plugins (tvoyamoika.ru)"
+  },
+  "plugins": [
+    {
+      "name": "build-web-apps",
+      "source": {
+        "source": "local",
+        "path": "./plugins/build-web-apps"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Design"
+    }
+  ]
+}
