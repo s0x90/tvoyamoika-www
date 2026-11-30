@@ -1,0 +1,9 @@
+.git
+.agents
+plugins
+node_modules
+dist
+data
+.env*
+plans
+.DS_Store

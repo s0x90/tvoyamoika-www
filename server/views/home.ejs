@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <%- include('parts/head', {
+    title: brand.name + ' — мойка самообслуживания',
+    description: 'Программы мойки, пошаговая инструкция и адреса моек самообслуживания «Твоя Мойка».'
+  }) %>
+</head>
+<body>
+  <a class="skip-link" href="#main">К содержанию</a>
+  <header class="site-header">
+    <div class="rail header-inner">
+      <%- include('parts/brand') %>
+      <nav class="header-nav" aria-label="Основная навигация"><%- include('parts/nav') %></nav>
+      <a class="button account-link" href="<%= brand.accountUrl %>">Личный кабинет</a>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-stage" data-hero-stage>
+        <div class="hero-media" data-hero-media aria-hidden="true">
+          <picture>
+            <source type="image/webp" srcset="/static/media/hero-640.webp 640w, /static/media/hero-1024.webp 1024w, /static/media/hero-1536.webp 1536w" sizes="(max-width: 860px) 100vw, 75vw">
+            <img src="/static/media/hero-1024.webp" width="1536" height="1024" alt="" fetchpriority="high">
+          </picture>
+        </div>
+        <div class="rail hero-copy">
+          <h1 id="hero-title">Мойка<br>самообслуживания</h1>
+          <p>Выберите программу и помойте автомобиль в своём темпе.</p>
+          <a class="button button-primary" href="#locations">Найти мойку <%- include('parts/icon', { name: 'arrow' }) %></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section programs" id="programs" aria-labelledby="programs-title">
+      <div class="rail section-split">
+        <div class="section-intro">
+          <h2 id="programs-title">Программы<br>мойки</h2>
+          <p>Подберите программы для каждого этапа мойки. Доступные режимы и тарифы уточняйте на терминале.</p>
+        </div>
+        <% if (programs.length) { %>
+          <ul class="program-list" role="list">
+            <% for (const program of programs) { %>
+              <li>
+                <div class="program-icon"><%- include('parts/icon', { name: program.icon }) %></div>
+                <div class="program-copy">
+                  <h3><%= program.title %></h3>
+                  <p><%= program.description %></p>
+                </div>
+                <% if (program.tariff) { %><span class="tariff"><%= program.tariff %></span><% } %>
+              </li>
+            <% } %>
+          </ul>
+        <% } else { %>
+          <p class="muted">Список программ пока не опубликован.</p>
+        <% } %>
+      </div>
+    </section>
+
+    <section class="section how-to" id="how-to" aria-labelledby="how-to-title">
+      <div class="rail">
+        <h2 id="how-to-title">Как помыть машину</h2>
+        <ol class="steps" role="list">
+          <li><span class="step-number" aria-hidden="true">01</span><h3>Выберите программу</h3><p>Заезжайте в свободный бокс и следуйте подсказкам на терминале.</p></li>
+          <li><span class="step-number" aria-hidden="true">02</span><h3>Помойте автомобиль</h3><p>Нанесите пену, дайте ей подействовать по инструкции и смойте водой под давлением.</p></li>
+          <li><span class="step-number" aria-hidden="true">03</span><h3>Завершите мойку</h3><p>Ополосните кузов очищенной водой, если на терминале есть режим «Осмос».</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section locations" id="locations" aria-labelledby="locations-title">
+      <div class="locations-media" aria-hidden="true">
+        <img src="/static/media/locations.webp" width="1000" height="562" alt="" loading="lazy">
+      </div>
+      <div class="rail section-split">
+        <div class="section-intro">
+          <h2 id="locations-title">Найти мойку</h2>
+          <p>Выберите удобный адрес и откройте его на карте.</p>
+        </div>
+        <% if (locations.length) { %>
+          <ul class="location-list" role="list">
+            <% for (const location of locations) { %>
+              <li>
+                <div>
+                  <h3><%= location.title %></h3>
+                  <p><%= location.city %>, <%= location.address %></p>
+                  <% if (location.hours) { %><p class="hours"><%= location.hours %></p><% } %>
+                </div>
+                <a class="button location-link" href="<%= mapUrl(location) %>" aria-label="На карте: <%= location.city %>, <%= location.address %>">На карте <%- include('parts/icon', { name: 'diagonal' }) %></a>
+              </li>
+            <% } %>
+          </ul>
+        <% } else { %>
+          <div class="location-empty"><%- include('parts/icon', { name: 'pin' }) %><p>Адреса пока не опубликованы.</p></div>
+        <% } %>
+      </div>
+    </section>
+
+    <section class="section faq" id="faq" aria-labelledby="faq-title">
+      <div class="rail">
+        <h2 id="faq-title">Частые вопросы</h2>
+        <div class="faq-list">
+          <details><summary>Как работает мойка самообслуживания?</summary><p>Вы заезжаете в свободный бокс, выбираете программу на терминале и сами моете автомобиль. Между этапами можно переключать режимы.</p></details>
+          <details><summary>Что нужно взять с собой?</summary><p>Для мойки используйте оборудование в боксе. Если хотите протереть стёкла и зеркала после ополаскивания, возьмите мягкую салфетку из микрофибры.</p></details>
+          <details><summary>Где посмотреть стоимость мойки?</summary><p>Актуальные тарифы и способы оплаты указаны на терминале выбранной мойки. Если тариф опубликован на сайте, он указан рядом с программой.</p></details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="rail footer-inner">
+      <%- include('parts/brand') %>
+      <nav aria-label="Навигация в подвале"><%- include('parts/nav') %><a href="/#faq">Частые вопросы</a></nav>
+      <a href="<%= brand.accountUrl %>">Личный кабинет</a>
+    </div>
+  </footer>
+</body>
+</html>
