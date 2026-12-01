@@ -3,6 +3,7 @@
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 site_domains=(tvoyamoika.ru www.tvoyamoika.ru)
 production_project=tvoyamoika-www
+release_install_contract=1
 deployment_directory=data/deploy
 deployment_state=$deployment_directory/last-good
 pending_deploy=$deployment_directory/pending
@@ -265,16 +266,31 @@ web_config_hash() {
     docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$1"
 }
 
+pull_release_image() {
+    local release=$1 revision=$2 ref metadata image_id image_revision image_release
+    ref="ghcr.io/s0x90/$production_project:$release"
+    docker pull --platform linux/amd64 "$ref" >&2 || die "Could not pull $ref."
+    metadata=$(docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}}' "$ref") \
+        || die "Could not inspect $ref."
+    read -r image_id image_revision image_release <<< "$metadata"
+    [[ $image_id =~ ^sha256:[0-9a-f]{64}$ && $image_revision == "$revision" && $image_release == "$release" ]] \
+        || die "$ref does not match the signed release commit $revision."
+    printf '%s\n' "$image_id"
+}
+
 deploy_web() (
     port=$1
     revision=$2
     old=$3
-    image="$production_project:$revision"
+    image=${4:-}
     replacing=false
     reconcile_deployment "$port"
 
-    if ! docker image inspect "$image" >/dev/null 2>&1; then
-        production "$image" build web || die "Could not build revision $revision."
+    if [[ -z $image ]]; then
+        image="$production_project:$revision"
+        if ! docker image inspect "$image" >/dev/null 2>&1; then
+            production "$image" build web || die "Could not build revision $revision."
+        fi
     fi
     image_id=$(docker image inspect --format '{{.Id}}' "$image") || die "Could not identify the image for $revision."
     desired_config=$(production "$image" config --hash web) || die 'Could not read the candidate Compose configuration hash.'
