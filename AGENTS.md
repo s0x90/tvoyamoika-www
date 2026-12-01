@@ -15,15 +15,21 @@
 
 - The Codex marketplace in `.agents/plugins/marketplace.json` loads the `build-web-apps` plugin from `plugins/build-web-apps`. Both directories are excluded from the Docker build context.
 
+## GitHub Actions
+
+- CI runs on `ubuntu-latest` for pull requests, pushes to `master`, and manual dispatch. It cancels only superseded PR runs so each master revision can finish CI. Workflow lint, application tests, and deployment regressions gate release images. The production dependency audit is advisory.
+- The release workflow publishes a single `linux/amd64` image to GHCR after successful push or dispatch CI for the exact tagged commit. Publishing and retention share a queue. Retention protects the five newest tagged versions independently of untagged manifests. Keep the published image a single-platform manifest so untagged manifests can be pruned safely.
+
 ## Deployment
 
 - Production keeps the `tvoyamoika-www` Compose project and its existing `content` volume. On Linux, Express uses host networking and binds to `127.0.0.1`. Host Caddy terminates HTTPS for `tvoyamoika.ru` and `www.tvoyamoika.ru`. Preserve the shared `/etc/caddy/conf.d/*.caddy` scaffold and the lock used by sibling installers. Validate the managed HTTPS routes before replacing the app.
 - Use `./install.sh` and `./update.sh` for production. The scripts pin a local Docker socket, reject changes to the installed upstream port, and test the candidate before replacing the running container. Keep recovery state private under ignored `data/deploy/`. Recovery preserves the prior image, effective admin credentials, and a verified SQLite snapshot. Automatic image rollback requires a matching schema version. `./update.sh --restore` replaces the catalog with the saved snapshot for an incompatible migration.
+- Use `./install.sh --release vX.Y.Z` for a published image. Keep tag verification, image selection, and the checkout under the production lock. Verify the trusted tag and both OCI version and revision labels, load the tagged deployment helpers, and deploy by local image ID. Keep `release_install_contract` compatible between the starting checkout and tagged helpers. Retry a registry release with the same tag.
 - `./dev.sh up` and `./dev.sh watch` use the isolated `tvoyamoika-dev` project and `.env.dev`. The default dev port is `8087`. Standalone Compose uses `tvoyamoika-local` on port `8086` by default. See the README for existing standalone volume compatibility and explicit production commands.
 
 ## Local verification
 
 - Use the pnpm version pinned in `package.json` and install with `pnpm install --frozen-lockfile`. Run `pnpm build` to compile the admin. Docker builds the admin with pnpm and copies only production dependencies into the runtime image.
 - Run `pnpm test:coverage` for the Node regression suite. The gate in `test/run.js` enforces coverage thresholds for JavaScript under `server/`, `shared/`, and `admin/src/`, excluding the browser entry `admin/src/main.js`. Every file in scope must appear in the report.
-- Install Chromium using the [README test instructions](README.md#run-the-tests) before running `pnpm test:e2e` for the first time. Each test starts its own loopback server and in-memory SQLite database. This suite exercises the compiled admin entry and the public site with JavaScript disabled. GitHub Actions runs both application suites and the Docker and Caddy deployment regressions on pull requests and pushes to `master`.
+- Install Chromium using the [README test instructions](README.md#run-the-tests) before running `pnpm test:e2e` for the first time. Each test starts its own loopback server and in-memory SQLite database. This suite exercises the compiled admin entry and the public site with JavaScript disabled.
 - Use `./dev.sh up` to start or reload the isolated dev stack. `/healthz` checks the catalog database and the administrator's compiled assets. See the README for host development, admin setup, and verified backup commands.
