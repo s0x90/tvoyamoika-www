@@ -1,0 +1,11 @@
+# Managed by the tvoyamoika-www installer.
+@SITE_NAMES@ {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:@UPSTREAM_PORT@ {
+		# This site receives traffic directly, even if other sites trust a proxy.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Host {hostport}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

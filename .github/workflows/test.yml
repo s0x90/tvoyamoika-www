@@ -24,3 +24,15 @@ jobs:
       - run: pnpm test:coverage
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash test/deployment.sh
+      - run: >-
+          docker run --rm -v "$PWD/deploy:/repo/deploy:ro"
+          -v "$PWD/test/caddy.sh:/test.sh:ro" caddy:2-alpine sh /test.sh

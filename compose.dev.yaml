@@ -1,0 +1,20 @@
+services:
+  web:
+    develop:
+      watch:
+        - action: rebuild
+          path: server
+        - action: rebuild
+          path: public
+        - action: rebuild
+          path: shared
+        - action: rebuild
+          path: admin
+        - action: rebuild
+          path: vite.config.js
+        - action: rebuild
+          path: package.json
+        - action: rebuild
+          path: pnpm-lock.yaml
+        - action: rebuild
+          path: Dockerfile

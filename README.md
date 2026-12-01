@@ -2,7 +2,7 @@
 
 Russian-language website for a self-service car wash. The homepage shows the wash programs, instructions, published locations and FAQ. The Material Design 3 admin manages the site's catalog. The customer account is hosted at [lk.tvoyamoika.ru](https://lk.tvoyamoika.ru).
 
-## Run with Docker Compose
+## Run locally with Docker Compose
 
 Copy `.env.example` to `.env` and set `ADMIN_PASSWORD` to a unique single-line password of 16–256 characters. Keep literal values in single quotes so Compose preserves characters such as `$` and `#`. An exported shell variable takes precedence over the corresponding `.env` entry. The public site can run with an empty password. Admin sign-in is enabled when the password is set.
 
@@ -20,6 +20,41 @@ curl --fail http://127.0.0.1:8086/healthz
 - Behind an HTTPS reverse proxy, set `TRUSTED_PROXY_ADDRESSES` to the proxy's source IP as seen by the container, or a comma-separated list of trusted IP addresses and CIDR ranges. Keep the upstream reachable only from the trusted proxy tier. Configure the proxy to replace `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto` with its own values. Leave the setting empty for direct local access. [Express proxy configuration](https://expressjs.com/guide/behind-proxies/)
 - The admin session expires after eight hours or when the web process restarts. Recreate the container with `docker compose up -d` after modifying credentials.
 - The `content` volume stores the SQLite database across container rebuilds and restarts. Keep one web instance for this Compose stack.
+- Standalone Compose uses project `tvoyamoika-local`. For an existing local checkout created before the project names were separated, `docker compose -p tvoyamoika-www` continues to use its original volume and container. A production installation adopts the `tvoyamoika-www` project and its volume.
+
+## Deploy behind host Caddy
+
+Run these commands on the Linux deployment host from a clean checkout of `master`. Use Docker Engine with the Compose plugin (v2.24 or newer), OpenSSL, `curl`, and `flock`. Select a local Unix-socket Docker endpoint. The deployment user needs write access to `/var/lock/tvoyamoika-www.deploy.lock`. The managed Caddy setup also requires `jq` and `sudo`.
+
+1. Install Caddy as a systemd service if the host doesn't already run it. On Debian or Ubuntu, install the [official Caddy package](https://caddyserver.com/docs/install#debian-ubuntu-raspbian). Point `tvoyamoika.ru` and `www.tvoyamoika.ru` to the host in DNS and allow inbound TCP ports 80 and 443. Any published IPv6 records also need to reach the host.
+2. Run `./install.sh`. On first run it creates a private `.env` with a generated admin password. Read that file on the host and store the password in your password manager. To change production credentials, edit `.env` and rerun `./install.sh`.
+3. Run `./update.sh` for subsequent releases. It fast-forwards to `origin/master`, builds an image tagged with the Git revision, and waits for `/healthz`. The scripts test startup with the proposed settings and an in-memory catalog before replacing the container. They save a verified SQLite snapshot, previous image ID, and effective credentials in a private directory under `data/deploy/`. If the new container fails readiness, the script attempts to restore the previous image and settings when SQLite's schema version matches. Keep the recovery files and corresponding Docker image until you have verified the release.
+
+Caddy owns the public HTTPS endpoints and obtains and renews both certificates. The installer adds `/etc/caddy/conf.d/tvoyamoika-www.caddy` and uses the shared `conf.d` scaffold on a fresh host. For a custom Caddyfile, add `import /etc/caddy/conf.d/*.caddy` at site scope before installation. The installer validates the effective routes before touching the app, then reloads Caddy and checks `/healthz` over trusted HTTPS using both the local listener and public DNS. Express uses host networking in production and binds and trusts proxy headers on `127.0.0.1`. Admin cookies are secure in this configuration.
+
+Set the production `PORT` in `.env` before the first deployment. The scripts refuse port changes to an installed stack because Caddy depends on that upstream. If Caddy is managed separately, run `./install.sh --skip-caddy` and point the host TLS proxy at the configured loopback port. Use the production Compose command below for service inspection and catalog backups.
+
+```bash
+prod=(docker compose -p tvoyamoika-www --env-file .env -f compose.yaml -f compose.production.yaml)
+"${prod[@]}" ps
+"${prod[@]}" logs web
+```
+
+If a deployment is interrupted, rerun the installer or updater to recover the pending deployment before retrying the release. If a failed candidate changed the SQLite schema, the updater stops it and prints the recovery image and snapshot paths. Run `./update.sh --restore` to restore that snapshot and restart the previous image without rebuilding. This discards catalog changes committed after the snapshot. The command validates the snapshot and keeps the previous database and any WAL or SHM files in a separate directory inside the content volume for investigation.
+
+After verifying a release, retain the current image and the newest complete recovery directory. A pending deployment also needs the paths recorded in `data/deploy/pending`. Inspect `data/deploy/recovery.*/image` before removing retired images with `docker image rm <unused-image-tag>`. Remove only the corresponding retired `image`, `content.sqlite`, and `settings` files and their now empty directory.
+
+## Develop with Docker Compose
+
+```sh
+./dev.sh up       # Start the dev site and wait for readiness
+./dev.sh watch    # Same startup, then rebuild on source edits until Ctrl-C
+./dev.sh logs     # Follow logs
+./dev.sh ps       # Show container status
+./dev.sh down     # Stop containers and keep the dev database
+```
+
+The dev site opens at <http://127.0.0.1:8087/>. The script creates `.env.dev` on first run and uses a separate Compose project and SQLite volume. Set `ADMIN_PASSWORD` in `.env.dev` to enable the dev admin. The `watch` command runs in the foreground. The dev containers keep running until you run `./dev.sh down`.
 
 ## Manage content
 
@@ -27,15 +62,15 @@ Use «Адреса» to add a location with its city and street address. Hours a
 
 Use «Программы» to review the initial wash-program descriptions, add programs and enter verified tariffs. Lower values in «Порядок» appear first. Enter prices together with their unit when applicable, for example a price per minute. The list starts with general descriptions and empty tariffs. The location directory starts empty.
 
-Make a consistent live backup of the content. The command verifies the new snapshot before replacing the previous backup.
+Make a consistent live backup of the content. The command verifies the new snapshot before replacing the previous backup. On a production host, run the `prod` array assignment above first. For the dev stack, set `prod=(docker compose -p tvoyamoika-dev --env-file .env.dev -f compose.yaml -f compose.dev.yaml)`.
 
-```sh
+```bash
 (
   set -eu
   mkdir -p data
   staged=$(mktemp data/.content-backup.XXXXXX)
   trap 'rm -f "$staged"' EXIT
-  docker compose exec -T web node --disable-warning=ExperimentalWarning server/backup.js > "$staged"
+  "${prod[@]}" exec -T web node --disable-warning=ExperimentalWarning server/backup.js > "$staged"
   test -s "$staged"
   mv -f "$staged" data/content-backup.sqlite
 )

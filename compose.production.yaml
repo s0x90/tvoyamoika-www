@@ -1,0 +1,11 @@
+services:
+  web:
+    image: ${TVOYAMOIKA_DEPLOY_IMAGE:-tvoyamoika-www:local}
+    # The host Caddy reaches Express over loopback, without Docker NAT.
+    network_mode: host
+    ports: !reset []
+    environment:
+      HOST: 127.0.0.1
+      PORT: ${PORT:?set PORT in .env}
+      SECURE_COOKIES: 'true'
+      TRUSTED_PROXY_ADDRESSES: 127.0.0.1
