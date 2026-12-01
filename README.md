@@ -44,6 +44,30 @@ If a deployment is interrupted, rerun the installer or updater to recover the pe
 
 After verifying a release, retain the current image and the newest complete recovery directory. A pending deployment also needs the paths recorded in `data/deploy/pending`. Inspect `data/deploy/recovery.*/image` before removing retired images with `docker image rm <unused-image-tag>`. Remove only the corresponding retired `image`, `content.sqlite`, and `settings` files and their now empty directory.
 
+## Publish a release image
+
+GitHub Actions runs on `ubuntu-latest`. It validates the workflows, runs the Node, Playwright, Docker and Caddy checks, and audits production dependencies. Audit failures appear as warnings and allow CI to pass.
+
+After CI passes on the commit on `master`, create a signed version tag. GitHub Actions checks for successful push or manual CI on the tagged commit before publishing the Linux amd64 image to `ghcr.io/s0x90/tvoyamoika-www`.
+
+```sh
+git tag -s v1.2.3 -m "Release v1.2.3" &&
+  git tag -v v1.2.3 &&
+  git push origin v1.2.3
+```
+
+To rebuild an existing tag, run `gh workflow run release-image.yml -f tag=v1.2.3`. If CI has expired, run `gh workflow run test.yml --ref v1.2.3` first and wait for it to pass. For a tag created before CI supported manual runs, create a new signed patch tag from a tested `master` commit.
+
+Registry retention protects the five newest tagged versions and removes older tagged versions and untagged manifests in batches of up to 50 per run. After the first publish, check that the repository has admin access under **Manage Actions access** in the GHCR package settings. A run with zero eligible versions checks package visibility. The first successful deletion confirms write access.
+
+To deploy a published image, configure Git on the Linux amd64 deployment host with the authorized release signing keys. The installer requires a fully trusted OpenPGP signature or an SSH signature from Git's configured allowed-signers file. If the GHCR package is private, sign in with `docker login ghcr.io -u <github-user>` using a classic personal access token with `read:packages` and access to the package. Use a deployment checkout that supports `--release`.
+
+```sh
+./install.sh --release v1.2.3
+```
+
+The installer holds the production lock while verifying the tag, pulling the matching image, checking out the release and deploying by local image ID. It applies the same readiness and recovery checks as a source deployment. Repeat the command with the same tag to retry an interrupted registry deployment. For separately managed Caddy, add `--skip-caddy`. Use `git switch master` before returning to the `./update.sh` workflow.
+
 ## Develop with Docker Compose
 
 ```sh

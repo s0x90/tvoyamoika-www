@@ -46,6 +46,29 @@ old=$(web_container)
 expected_image=$(docker inspect --format '{{.Image}}' "$old")
 if (check_installed_port 18089 "$old"); then die 'A port change was accepted.'; fi
 
+# A registry release must match the signed revision and use the exact image ID.
+verify_release_image() (
+    release_revision=approved-revision
+    release_version=v1.2.3
+    docker() {
+        case "$1 $2" in
+            'pull --platform')
+                [[ $3 == linux/amd64 && $4 == "ghcr.io/s0x90/$production_project:v1.2.3" ]]
+                ;;
+            'image inspect')
+                [[ $5 == "ghcr.io/s0x90/$production_project:v1.2.3" ]] || return 1
+                printf '%s %s %s\n' "$expected_image" "$release_revision" "$release_version"
+                ;;
+            *) return 1 ;;
+        esac
+    }
+    [[ $(pull_release_image v1.2.3 "$release_revision") == "$expected_image" ]]
+    if (pull_release_image v1.2.3 other-revision); then die 'An image from the wrong revision was accepted.'; fi
+    release_version=v1.2.2
+    if (pull_release_image v1.2.3 "$release_revision"); then die 'An image from the wrong release was accepted.'; fi
+)
+verify_release_image
+
 run_deploy() {
     bash -euo pipefail -c 'source deploy/common.sh; production_project=$1; shift; deploy_web "$@"' \
         -- "$production_project" "$@"
@@ -56,6 +79,11 @@ expect_previous() {
     [[ $saved_port == "$port" && $saved_image == "$expected_image" ]]
     [[ $saved_config == "$(web_config_hash "$(web_container)")" ]]
 }
+if run_deploy "$port" missing-registry-image "$old" sha256:0000000000000000000000000000000000000000000000000000000000000000 > missing.log 2>&1; then
+    die 'A missing registry image fell back to a source build.'
+fi
+grep -Fq 'Could not identify the image for missing-registry-image' missing.log
+[[ $(web_container) == "$old" ]]
 cp .env original.env
 printf 'ADMIN_PASSWORD=too-short\n' >> .env
 if run_deploy "$port" good "$old" > credentials.log 2>&1; then die 'Invalid production credentials were accepted.'; fi
@@ -126,3 +154,9 @@ restore_snapshot
 healthy_web "$port"
 expect_previous
 [[ ! -e $pending_deploy ]]
+
+run_deploy "$port" registry-release "$(web_container)" "$expected_image"
+expect_previous
+if docker image inspect "$production_project:registry-release" >/dev/null 2>&1; then
+    die 'A registry release was rebuilt from source.'
+fi
