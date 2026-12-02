@@ -3,6 +3,8 @@
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 site_domains=(tvoyamoika.ru www.tvoyamoika.ru)
 production_project=tvoyamoika-www
+production_repository=https://github.com/s0x90/tvoyamoika-www.git
+production_ssh_repository=git@github.com:s0x90/tvoyamoika-www.git
 release_install_contract=1
 deployment_directory=data/deploy
 deployment_state=$deployment_directory/last-good
@@ -10,6 +12,30 @@ pending_deploy=$deployment_directory/pending
 unset production_settings_file
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+bootstrap_git() {
+    git -c protocol.ssh.allow=never \
+        -c "url.$production_repository.insteadOf=$production_repository" \
+        -c "url.$production_repository.insteadOf=${production_repository%.git}" \
+        -c "url.$production_repository.insteadOf=$production_ssh_repository" "$@"
+}
+
+production_site_domain() {
+    local env_file=${1:-.env}
+    if [[ -f $env_file ]]; then
+        sed -n 's/^TVOYAMOIKA_SITE_DOMAIN=//p' "$env_file"
+    fi
+}
+
+select_site_domains() {
+    local domain=${1:-} label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+    [[ -n $domain ]] || return 0
+    [[ ${#domain} -le 253 && $domain =~ ^($label\.)+$label$ && ${domain##*.} =~ [a-z] ]] \
+        || die 'Enter a DNS hostname, such as tvoyamoika.ru.'
+    if [[ $domain != "${site_domains[0]}" ]]; then
+        site_domains=("$domain")
+    fi
+}
 
 # Publish an entire private env file at once, even when two invocations race.
 create_env() (

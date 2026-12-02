@@ -30,6 +30,8 @@ test "$(git diff --cached --name-only)" = $'.gitignore\ndeploy/common.sh\ninstal
 git -c commit.gpgsign=false commit -qm 'Prepare local installer fixture'
 git branch bootstrap
 cat >> deploy/common.sh <<'FIXTURE'
+# Simulate a published release from before configurable Caddy domains.
+unset -f select_site_domains
 deploy_web() {
     [[ $1 == 18086 && $2 == "$RELEASE_FIXTURE_REVISION" && -z $3 && $4 == "$RELEASE_FIXTURE_IMAGE" ]]
     if flock -n "$RELEASE_FIXTURE_LOCK" true; then die 'The deployment lock did not survive the checkout.'; fi
@@ -78,3 +80,30 @@ test "$(git symbolic-ref --short HEAD)" = bootstrap
 bash ./install.sh --skip-caddy --release "$RELEASE_FIXTURE_VERSION" > "$scratch/valid.log" 2>&1
 grep -F 'Tagged helper received the verified image ID' "$scratch/valid.log"
 test "$(git rev-parse HEAD)" = "$RELEASE_FIXTURE_REVISION"
+
+mkdir -p "$scratch/installer/deploy"
+cp "$repo/install.sh" "$scratch/installer/"
+cp "$repo/deploy/caddy.sh" "$repo/deploy/tvoyamoika-www.caddy" "$scratch/installer/deploy/"
+git -C "$scratch/origin" show bootstrap:deploy/common.sh > "$scratch/installer/deploy/common.sh"
+cat > "$scratch/installer/deploy/bootstrap-settings.sh" <<'FIXTURE'
+bootstrap_settings() {
+    local supplied
+    IFS= read -r supplied
+    [[ $1 == preview.example.test && $2 == operator && $3 == "$RELEASE_FIXTURE_IMAGE" && $supplied == 'fixture password input' ]]
+}
+FIXTURE
+caddy() { :; }
+sudo() {
+    [[ $1 == bash && $2 == */deploy/caddy.sh && -f $2 && $4 == 18086 && $5 == preview.example.test ]]
+    printf 'Caddy %s for %s\n' "$3" "$5"
+}
+curl() {
+    [[ ${*: -1} == https://preview.example.test/healthz ]]
+    printf '{"status":"ok"}'
+}
+export -f caddy sudo curl
+printf '%s\n' 'fixture password input' |
+    bash "$scratch/installer/install.sh" --release "$RELEASE_FIXTURE_VERSION" \
+        --bootstrap "$PWD" preview.example.test operator > "$scratch/bootstrap.log" 2>&1
+grep -Fx 'Caddy check for preview.example.test' "$scratch/bootstrap.log"
+grep -Fx 'Caddy apply for preview.example.test' "$scratch/bootstrap.log"

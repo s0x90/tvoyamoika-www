@@ -29,6 +29,13 @@ grep -Fq '# managed by bk-atv-rent installers (conf.d scaffold)' "$main"
 grep -Fxq 'import /etc/caddy/conf.d/*.caddy' "$main"
 cp "$main" /tmp/scaffold
 
+# Bootstrap can use a separate hostname without requesting a www certificate.
+install_site check 18086 preview.example.test
+install_site apply 18086 preview.example.test
+grep -Fxq 'preview.example.test {' "$snippet"
+cmp /tmp/scaffold "$main"
+if install_site check 18086 'https://preview.example.test/path'; then exit 1; fi
+
 # Sibling-first order. The installed scaffold and sibling site remain byte-identical.
 rm -f -- "$snippet"
 printf 'http://sibling.invalid {\n\trespond "sibling"\n}\n' > /etc/caddy/conf.d/sibling.caddy
