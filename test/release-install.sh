@@ -89,7 +89,7 @@ cat > "$scratch/installer/deploy/bootstrap-settings.sh" <<'FIXTURE'
 bootstrap_settings() {
     local supplied
     IFS= read -r supplied
-    [[ $1 == preview.example.test && $2 == operator && $supplied == 'fixture password input' ]]
+    [[ $1 == preview.example.test && $2 == operator && $3 == "$RELEASE_FIXTURE_IMAGE" && $supplied == 'fixture password input' ]]
 }
 FIXTURE
 caddy() { :; }

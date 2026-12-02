@@ -26,9 +26,9 @@ curl --fail http://127.0.0.1:8086/healthz
 
 ### Bootstrap the first deployment
 
-On an x86-64 Debian or Ubuntu host with systemd, point the domain at the host and allow inbound TCP ports 80 and 443. For `tvoyamoika.ru`, also point `www.tvoyamoika.ru` at the host. If Caddy already uses a custom Caddyfile, give it the shared top-level `import /etc/caddy/conf.d/*.caddy`.
+On an x86-64 Debian or Ubuntu host with systemd, point the domain at the host and allow inbound TCP ports 80 and 443. For `tvoyamoika.ru`, also point `www.tvoyamoika.ru` at the host. If Caddy already uses a custom Caddyfile, give it the shared top-level `import /etc/caddy/conf.d/*.caddy`. If Docker or its Compose plugin needs installation, use a release supported by the [Docker Debian repository](https://docs.docker.com/engine/install/debian/) or [Docker Ubuntu repository](https://docs.docker.com/engine/install/ubuntu/).
 
-Run this from a copy of the installer checkout as the existing `moika` account with sudo access. The installer prompts for the website admin password without echoing it. It installs missing dependencies, sets up the persistent lock and signing key, and deploys the signed RC to `/home/moika/www`.
+Run this as the existing `moika` account with sudo access. Keep the installer files outside `/home/moika/www`, for example in `~/tvoyamoika-bootstrap`, so the deployment checkout can switch to the RC. The installer prompts for the website admin password without echoing it. It installs missing dependencies, sets up the persistent lock and signing key, and deploys the signed RC to `/home/moika/www`.
 
 ```bash
 bash bootstrap.sh tvoyamoika.ru admin

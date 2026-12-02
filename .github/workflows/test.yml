@@ -77,10 +77,11 @@ jobs:
           persist-credentials: false
       - name: Check deployment script syntax
         run: |
-          for script in bootstrap.sh dev.sh install.sh update.sh deploy/*.sh test/deployment.sh test/release-install.sh; do
+          for script in bootstrap.sh dev.sh install.sh update.sh deploy/*.sh test/bootstrap.sh test/deployment.sh test/release-install.sh; do
             bash -n "$script"
           done
       - run: bash test/release-install.sh
+      - run: bash test/bootstrap.sh
       - run: bash test/deployment.sh
       - run: >-
           docker run --rm --mount type=bind,src="$PWD/deploy",dst=/repo/deploy,readonly

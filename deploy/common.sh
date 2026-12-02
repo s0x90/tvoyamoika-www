@@ -3,6 +3,8 @@
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 site_domains=(tvoyamoika.ru www.tvoyamoika.ru)
 production_project=tvoyamoika-www
+production_repository=https://github.com/s0x90/tvoyamoika-www.git
+production_ssh_repository=git@github.com:s0x90/tvoyamoika-www.git
 release_install_contract=1
 deployment_directory=data/deploy
 deployment_state=$deployment_directory/last-good
@@ -11,9 +13,17 @@ unset production_settings_file
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
+bootstrap_git() {
+    git -c protocol.ssh.allow=never \
+        -c "url.$production_repository.insteadOf=$production_repository" \
+        -c "url.$production_repository.insteadOf=${production_repository%.git}" \
+        -c "url.$production_repository.insteadOf=$production_ssh_repository" "$@"
+}
+
 production_site_domain() {
-    if [[ -f .env ]]; then
-        sed -n 's/^TVOYAMOIKA_SITE_DOMAIN=//p' .env
+    local env_file=${1:-.env}
+    if [[ -f $env_file ]]; then
+        sed -n 's/^TVOYAMOIKA_SITE_DOMAIN=//p' "$env_file"
     fi
 }
 

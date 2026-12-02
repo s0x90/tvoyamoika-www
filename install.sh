@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +a +x
 installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$installer_dir/deploy/common.sh"
 
@@ -33,7 +34,6 @@ done
 
 if [[ -n $checkout ]]; then
     [[ -n $release ]] || die 'Bootstrap requires a signed release.'
-    set +x
     unset bootstrap_password
     IFS= read -r bootstrap_password || die 'Provide the website admin password on standard input.'
     exec </dev/null
@@ -78,7 +78,9 @@ if [[ -n $release ]]; then
     fi
     tag_ref=refs/tags/$release
     git check-ref-format "$tag_ref" || die "Invalid release tag: $release."
-    git fetch --no-tags origin "$tag_ref:$tag_ref" || die "Could not fetch release tag $release."
+    fetch_release=(git)
+    if [[ -n $checkout ]]; then fetch_release=(bootstrap_git); fi
+    "${fetch_release[@]}" fetch --no-tags origin "$tag_ref:$tag_ref" || die "Could not fetch release tag $release."
     git -c gpg.minTrustLevel=fully verify-tag "$tag_ref" || die "Could not verify a trusted signature for $release."
     revision=$(git rev-parse --verify "$tag_ref^{commit}") || die "Release tag $release does not identify a commit."
     # A legacy helper could ignore the image ID and build from source.
@@ -94,9 +96,10 @@ else
 fi
 
 if [[ -n $bootstrap_user ]]; then
-    bootstrap_settings "$site_domain" "$bootstrap_user" <<< "$bootstrap_password"
+    bootstrap_settings "$site_domain" "$bootstrap_user" "$image" <<< "$bootstrap_password"
     unset bootstrap_password
 elif [[ ! -f .env ]]; then
+    unset password
     password=$(openssl rand -hex 24)
     {
         sed '/^ADMIN_PASSWORD=/d' .env.example

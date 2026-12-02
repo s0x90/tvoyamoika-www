@@ -16,27 +16,6 @@ require_local_docker
 docker_ready=true
 if (DOCKER_HOST=ssh://example.invalid DOCKER_CONTEXT= require_local_docker); then die 'A remote Docker endpoint was accepted.'; fi
 
-source deploy/bootstrap-settings.sh
-test_bootstrap_settings() (
-    # Treat the default port as occupied and exercise Compose's dotenv decoder.
-    ss() { if [[ $3 == 'sport = :8086' ]]; then printf '%s\n' occupied; fi; }
-    fixture_user='bootstrap$admin'
-    fixture_password=$'1$abc\'#"\\n literal fixture\\'
-    bootstrap_settings preview.example.test "$fixture_user" <<< "$fixture_password"
-    [[ $(production_port) == 8087 ]]
-    cp .env expected.bootstrap.env
-    bootstrap_settings preview.example.test "$fixture_user" <<< "$fixture_password"
-    if (bootstrap_settings other.example.test "$fixture_user" <<< "$fixture_password"); then
-        die 'Bootstrap overwrote the installed domain.'
-    fi
-    if (bootstrap_settings preview.example.test "$fixture_user" <<< 'a different fixture password'); then
-        die 'Bootstrap replaced existing admin credentials.'
-    fi
-    bootstrap_settings preview.example.test "$fixture_user" <<< "$fixture_password"
-    cmp expected.bootstrap.env .env
-)
-test_bootstrap_settings
-
 cat > .env <<'EOF'
 PORT=18086
 ADMIN_USER=production-test
@@ -66,6 +45,42 @@ deploy_web "$port" good ''
 old=$(web_container)
 expected_image=$(docker inspect --format '{{.Image}}' "$old")
 if (check_installed_port 18089 "$old"); then die 'A port change was accepted.'; fi
+
+source deploy/bootstrap-settings.sh
+test_bootstrap_settings() (
+    # Treat the default port as occupied and exercise Compose's dotenv decoder.
+    ss() { if [[ $3 == 'sport = :8086' ]]; then printf '%s\n' occupied; fi; }
+    mv .env previous.bootstrap.env
+    trap 'mv -f -- previous.bootstrap.env .env' EXIT
+    fixture_domain=preview.example.test
+    fixture_user='bootstrap$admin'
+    fixture_password=$'1$abc\'#"\\n literal fixture\\'
+    printf -v too_long '🙂%.0s' {1..129}
+    if (bootstrap_settings "$fixture_domain" "$fixture_user" "$expected_image" <<< "$too_long"); then
+        die 'Bootstrap accepted a password longer than the release allows.'
+    fi
+    if (bootstrap_settings "$fixture_domain" $'\xc2\xa0operator' "$expected_image" <<< "$fixture_password"); then
+        die 'Bootstrap accepted a username that the release would trim.'
+    fi
+    if (bootstrap_settings "$fixture_domain" "$fixture_user" "$expected_image" <<< $'invalid fixture password \xff'); then
+        die 'Bootstrap accepted malformed UTF-8.'
+    fi
+    [[ ! -e .env ]]
+    bootstrap_settings "$fixture_domain" "$fixture_user" "$expected_image" <<< '🙂🙂🙂🙂🙂🙂🙂🙂'
+    rm -- .env
+    bootstrap_settings "$fixture_domain" "$fixture_user" "$expected_image" <<< "$fixture_password"
+    [[ $(production_port) == 8087 ]]
+    cp .env expected.bootstrap.env
+    if (bootstrap_settings other.example.test "$fixture_user" "$expected_image" <<< "$fixture_password"); then
+        die 'Bootstrap overwrote the installed domain.'
+    fi
+    if (bootstrap_settings "$fixture_domain" "$fixture_user" "$expected_image" <<< 'a different fixture password'); then
+        die 'Bootstrap replaced existing admin credentials.'
+    fi
+    bootstrap_settings "$fixture_domain" "$fixture_user" "$expected_image" <<< "$fixture_password"
+    cmp expected.bootstrap.env .env
+)
+test_bootstrap_settings
 
 # A registry release must match the signed revision and use the exact image ID.
 verify_release_image() (
