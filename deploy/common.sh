@@ -11,6 +11,22 @@ unset production_settings_file
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
+production_site_domain() {
+    if [[ -f .env ]]; then
+        sed -n 's/^TVOYAMOIKA_SITE_DOMAIN=//p' .env
+    fi
+}
+
+select_site_domains() {
+    local domain=${1:-} label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+    [[ -n $domain ]] || return 0
+    [[ ${#domain} -le 253 && $domain =~ ^($label\.)+$label$ && ${domain##*.} =~ [a-z] ]] \
+        || die 'Enter a DNS hostname, such as tvoyamoika.ru.'
+    if [[ $domain != "${site_domains[0]}" ]]; then
+        site_domains=("$domain")
+    fi
+}
+
 # Publish an entire private env file at once, even when two invocations race.
 create_env() (
     umask 077

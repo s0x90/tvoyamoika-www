@@ -46,7 +46,7 @@ jobs:
             --workdir /repo --entrypoint /bin/sh rhysd/actionlint:1.7.12 -ec '
               actionlint -ignore "unexpected key \"queue\" for \"concurrency\" section"
               shellcheck --external-sources --source-path=SCRIPTDIR --severity=warning \
-                install.sh update.sh deploy/caddy.sh
+                bootstrap.sh install.sh update.sh deploy/caddy.sh
             '
 
   cve-audit:
@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
       - name: Check deployment script syntax
         run: |
-          for script in dev.sh install.sh update.sh deploy/*.sh test/deployment.sh test/release-install.sh; do
+          for script in bootstrap.sh dev.sh install.sh update.sh deploy/*.sh test/deployment.sh test/release-install.sh; do
             bash -n "$script"
           done
       - run: bash test/release-install.sh

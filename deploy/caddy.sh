@@ -4,8 +4,9 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 
 mode=${1:-}
 port=${2:-}
-[[ $# == 2 && ( $mode == check || $mode == apply ) && $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) \
-    || die 'Usage: deploy/caddy.sh {check|apply} PORT'
+[[ ( $# == 2 || $# == 3 ) && ( $mode == check || $mode == apply ) && $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) \
+    || die 'Usage: deploy/caddy.sh {check|apply} PORT [DOMAIN]'
+select_site_domains "${3:-}"
 
 directory=/etc/caddy
 main=$directory/Caddyfile

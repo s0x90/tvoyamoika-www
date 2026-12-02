@@ -9,12 +9,33 @@ cleanup() {
     find "$scratch" -depth -delete
 }
 trap cleanup EXIT
-cp -R -- admin public server shared deploy .dockerignore Dockerfile package.json pnpm-lock.yaml vite.config.js compose*.yaml "$scratch"
+cp -R -- admin public server shared deploy .dockerignore .env.example Dockerfile package.json pnpm-lock.yaml vite.config.js compose*.yaml "$scratch"
 source "$scratch/deploy/common.sh"
 production_project="tvoyamoika-test-$$"
 require_local_docker
 docker_ready=true
 if (DOCKER_HOST=ssh://example.invalid DOCKER_CONTEXT= require_local_docker); then die 'A remote Docker endpoint was accepted.'; fi
+
+source deploy/bootstrap-settings.sh
+test_bootstrap_settings() (
+    # Treat the default port as occupied and exercise Compose's dotenv decoder.
+    ss() { if [[ $3 == 'sport = :8086' ]]; then printf '%s\n' occupied; fi; }
+    fixture_user='bootstrap$admin'
+    fixture_password=$'1$abc\'#"\\n literal fixture\\'
+    bootstrap_settings preview.example.test "$fixture_user" <<< "$fixture_password"
+    [[ $(production_port) == 8087 ]]
+    cp .env expected.bootstrap.env
+    bootstrap_settings preview.example.test "$fixture_user" <<< "$fixture_password"
+    if (bootstrap_settings other.example.test "$fixture_user" <<< "$fixture_password"); then
+        die 'Bootstrap overwrote the installed domain.'
+    fi
+    if (bootstrap_settings preview.example.test "$fixture_user" <<< 'a different fixture password'); then
+        die 'Bootstrap replaced existing admin credentials.'
+    fi
+    bootstrap_settings preview.example.test "$fixture_user" <<< "$fixture_password"
+    cmp expected.bootstrap.env .env
+)
+test_bootstrap_settings
 
 cat > .env <<'EOF'
 PORT=18086
