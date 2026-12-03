@@ -8,4 +8,5 @@ data
 test-results
 .env*
 plans
+public/media/hero-master-4k-*fps.*.mp4
 .DS_Store

@@ -117,6 +117,14 @@ main:focus { outline: none; }
   --hero-viewport-height: 100vh;
   --hero-stop-label-height: 2rem;
   --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space) - var(--hero-stop-label-height) - var(--primary-action-min-height) - 1rem);
+  --hero-frame-ratio: 2.2;
+  --hero-framing-height: 0px;
+  --hero-media-height: min(
+    56.25vw,
+    max(min(43rem, calc(var(--hero-viewport-height) * .75)), var(--hero-framing-height)),
+    max(0px, var(--hero-media-space))
+  );
+  --hero-frame-width: min(100%, calc(var(--hero-media-height) * var(--hero-frame-ratio)));
 }
 
 @supports (height: 100svh) {
@@ -126,14 +134,29 @@ main:focus { outline: none; }
 .hero-media {
   position: relative;
   width: 100%;
-  height: min(56.25vw, 43rem, calc(var(--hero-viewport-height) * .75), max(0px, var(--hero-media-space)));
+  height: var(--hero-media-height);
+  background: var(--wash-secondary);
 }
 
 .locations-media { position: absolute; z-index: -1; inset: 0 0 0 auto; overflow: hidden; }
-.hero-media :is(picture, video) { position: absolute; inset: 0; z-index: 0; }
-.hero-media picture { z-index: 1; overflow: hidden; }
 .hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+
+/* Keep the sign and the car's wheels inside the shared crop across the sequence. */
+.hero-media :is(picture, video) {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  inline-size: var(--hero-frame-width);
+  margin-inline: auto;
+}
+
+.hero-media picture { z-index: 1; overflow: hidden; }
+.hero-media :is(img, video) { object-position: center 45%; }
 .hero-media video[data-presented] { z-index: 2; }
+
+@media (min-width: 64rem) {
+  .hero { --hero-framing-height: calc(100vw / var(--hero-frame-ratio)); }
+}
 
 .hero-stop {
   position: absolute;
@@ -187,15 +210,18 @@ main:focus { outline: none; }
 
 .button-primary:hover { background: var(--wash-accent-surface); }
 
-@media (min-width: 20rem) and (min-height: 17.5rem) {
+/* Overlay the link where it clears the car in both the entrance and reveal. */
+@media (min-width: 64rem) and (min-height: 47rem) and (max-aspect-ratio: 3/1) {
   .hero { --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space)); }
   .hero-stage { display: grid; }
   .hero-media, .hero-actions { grid-area: 1 / 1; }
 
   .hero-actions {
+    width: 100%;
     align-self: end;
     z-index: 4;
     padding-block: 0 clamp(1rem, 3vw, 2rem);
+    padding-inline-start: calc((100% - var(--hero-frame-width)) / 2 + var(--gutter));
     pointer-events: none;
   }
 
