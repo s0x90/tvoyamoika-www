@@ -36,6 +36,16 @@ async function fillLocation(dialog, title) {
   await dialog.getByLabel('Часы работы').fill(location.hours)
 }
 
+async function expectLinkOverMedia(link, media) {
+  await expect(link).toBeInViewport({ ratio: 1 })
+  const mediaBox = await media.boundingBox()
+  const linkBox = await link.boundingBox()
+  expect(linkBox.x).toBeGreaterThanOrEqual(mediaBox.x)
+  expect(linkBox.y).toBeGreaterThanOrEqual(mediaBox.y)
+  expect(linkBox.x + linkBox.width).toBeLessThanOrEqual(mediaBox.x + mediaBox.width)
+  expect(linkBox.y + linkBox.height).toBeLessThanOrEqual(mediaBox.y + mediaBox.height)
+}
+
 test.describe('public site without JavaScript', () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
@@ -55,9 +65,7 @@ test.describe('public site without JavaScript', () => {
     await expect(page.getByRole('heading', { name: 'Активная пена' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Сушка' })).toBeVisible()
     const locationsLink = hero.getByRole('link', { name: 'Найти мойку' })
-    const mediaBox = await heroMedia.boundingBox()
-    const linkBox = await locationsLink.boundingBox()
-    expect(linkBox.y).toBeGreaterThanOrEqual(mediaBox.y + mediaBox.height)
+    await expectLinkOverMedia(locationsLink, heroMedia)
     await locationsLink.click()
     await expect(page).toHaveURL(/#locations$/)
     await expect(page.getByRole('heading', { name: 'Найти мойку' })).toBeInViewport()
@@ -68,7 +76,7 @@ test.describe('public site without JavaScript', () => {
     await expect(answer).toBeVisible()
   })
 
-  test('keeps the hero location link fully visible in short viewports', async ({ browser, baseURL }) => {
+  test('keeps the hero location link over the media in short viewports', async ({ browser, baseURL }) => {
     const viewports = [
       { width: 1024, height: 420, isMobile: false },
       { width: 844, height: 390, isMobile: true },
@@ -87,12 +95,10 @@ test.describe('public site without JavaScript', () => {
           const hero = page.locator('[data-hero-stage]')
           const media = hero.locator('[data-hero-media]')
           const link = hero.getByRole('link', { name: 'Найти мойку' })
-          await expect(link).toBeInViewport({ ratio: 1 })
+          await expectLinkOverMedia(link, media)
           const mediaBox = await media.boundingBox()
-          const linkBox = await link.boundingBox()
           expect(mediaBox.x).toBe(0)
           expect(mediaBox.width).toBe(width)
-          expect(linkBox.y).toBeGreaterThanOrEqual(mediaBox.y + mediaBox.height)
         } finally {
           await page.close()
         }
@@ -111,7 +117,7 @@ async function setConnection(page, settings = null) {
 test.describe('hero motion on touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('autoplays the compact clip and stops on a tap anywhere on the media surface', async ({ page }) => {
+  test('autoplays the compact clip and keeps the stop and location actions tappable', async ({ page }) => {
     await setConnection(page, { effectiveType: '4g', downlink: 1.6, rtt: 180 })
     await page.goto('/')
     const stage = page.locator('[data-hero-stage]')
@@ -120,11 +126,15 @@ test.describe('hero motion on touch', () => {
     await expect(video).toHaveAttribute('data-presented', '')
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
     const stopButton = stage.getByRole('button', { name: 'Остановить видео' })
+    const locationsLink = stage.getByRole('link', { name: 'Найти мойку' })
     expect(await stopButton.boundingBox()).toEqual(await video.boundingBox())
+    await expectLinkOverMedia(locationsLink, video)
+    await locationsLink.tap({ trial: true })
     await stopButton.tap()
     await expect(video).not.toHaveAttribute('src')
     await expect(stopButton).toHaveCount(0)
-    await expect(stage.getByRole('link', { name: 'Найти мойку' })).toBeInViewport()
+    await locationsLink.tap()
+    await expect(page).toHaveURL(/#locations$/)
   })
 })
 
@@ -441,7 +451,7 @@ test.describe('hero motion on desktop', () => {
     expect(await video.boundingBox()).toEqual(await media.boundingBox())
     await expect(picture).toHaveCSS('z-index', '1')
     await expect(video).toHaveCSS('z-index', '0')
-    await expect(locationsLink).toBeInViewport({ ratio: 1 })
+    await expectLinkOverMedia(locationsLink, media)
     await expect(video).not.toHaveAttribute('data-presented')
     await page.evaluate(() => window.rejectHeroPlayback())
     await expect(video).not.toHaveAttribute('src')
