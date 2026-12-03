@@ -69,9 +69,6 @@ function start() {
   const compact = !desktopPointer.matches || video.clientWidth <= 720 || connection?.effectiveType === '3g'
   armDeadline(current)
   video.src = compact ? video.dataset.compactSrc : video.dataset.wideSrc
-  current.autoplayRetry = setTimeout(() => {
-    if (attempt === current && visible() && video.paused) requestPlayback(current)
-  }, nativeAutoplayDelay)
 }
 
 function updatePlayback() {
@@ -106,7 +103,7 @@ async function preparePoster() {
   try {
     await poster.decode()
   } catch {
-    return
+    // Let the browser paint the loaded image if its explicit decode was interrupted.
   }
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (source !== poster.currentSrc || !poster.complete || !poster.naturalWidth) return
@@ -115,15 +112,23 @@ async function preparePoster() {
   }))
 }
 
+video.addEventListener('loadedmetadata', () => {
+  const current = attempt
+  if (!current) return
+  current.autoplayRetry = setTimeout(() => {
+    if (attempt === current && visible() && video.paused && !video.hasAttribute('data-presented')) {
+      requestPlayback(current)
+    }
+  }, nativeAutoplayDelay)
+})
 video.addEventListener('playing', () => {
-  if (!attempt) return
-  clearTimeout(attempt.autoplayRetry)
-  if (video.hasAttribute('data-presented')) clearDeadline(attempt)
+  if (attempt && video.hasAttribute('data-presented')) clearDeadline(attempt)
 })
 video.addEventListener('timeupdate', () => {
   if (!attempt || !visible() || video.paused || video.currentTime === 0 ||
       video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.hasAttribute('data-presented')) return
   video.setAttribute('data-presented', '')
+  clearTimeout(attempt.autoplayRetry)
   updateStopButton()
   if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(attempt)
 })

@@ -111,7 +111,7 @@ async function setConnection(page, settings = null) {
 async function disableNativeAutoplay(page) {
   await page.route((url) => url.pathname === '/', async (route) => {
     const response = await route.fetch()
-    const body = (await response.text()).replace('<video preload="none" autoplay', '<video preload="auto"')
+    const body = (await response.text()).replace('<video preload="metadata" autoplay', '<video preload="metadata"')
     await route.fulfill({ response, body })
   })
 }
@@ -261,6 +261,18 @@ test.describe('hero motion on desktop', () => {
     await expect(video).toHaveAttribute('data-presented', '')
   })
 
+  test('autoplays when the poster loads but explicit decoding fails', async ({ page }) => {
+    await setConnection(page)
+    await page.addInitScript(() => {
+      HTMLImageElement.prototype.decode = () => Promise.reject(new DOMException('Decode interrupted', 'EncodingError'))
+    })
+    await page.goto('/')
+    const poster = page.locator('[data-hero-media] img')
+    await expect.poll(() => poster.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0)
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+  })
+
   test('autoplays without network estimates and loops back to the opening', async ({ page }) => {
     await setConnection(page)
     await page.goto('/')
@@ -366,9 +378,32 @@ test.describe('hero motion on desktop', () => {
 
   test('requests playback when the native autoplay attribute does not start the video', async ({ page }) => {
     await setConnection(page)
+    await page.clock.install()
     await disableNativeAutoplay(page)
-    await page.goto('/')
+    await page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        if (this.readyState < HTMLMediaElement.HAVE_METADATA) {
+          this.setAttribute('data-played-before-metadata', '')
+          return Promise.reject(new DOMException('Metadata unavailable', 'NotAllowedError'))
+        }
+        return play.call(this)
+      }
+    })
+    const releaseClip = Promise.withResolvers()
+    await page.route(clipUrl, async (route) => {
+      await releaseClip.promise
+      await route.continue()
+    })
     const video = page.locator('[data-hero-video]')
+    try {
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+      await expect(video).toHaveAttribute('src')
+      await page.clock.fastForward(700)
+      await expect(video).not.toHaveAttribute('data-played-before-metadata')
+    } finally {
+      releaseClip.resolve()
+    }
     await expect(video).toHaveAttribute('data-presented', '')
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
   })
@@ -385,7 +420,7 @@ test.describe('hero motion on desktop', () => {
     const video = stage.locator('video')
     const picture = stage.locator('picture')
     await expect(video).toHaveAttribute('src')
-    await expect.poll(() => video.evaluate((element) => element.readyState)).toBeGreaterThanOrEqual(2)
+    await expect.poll(() => video.evaluate((element) => element.readyState)).toBeGreaterThanOrEqual(1)
     const posterSource = await picture.locator('img').evaluate((image) => image.currentSrc)
     await expect(video).toHaveAttribute('poster', posterSource)
     const pictureLayer = Number(await picture.evaluate((element) => getComputedStyle(element).zIndex))
