@@ -77,45 +77,54 @@ test('persists catalog records across restarts and seeds starter programs only o
   assert.deepEqual(reopened.create('locations', submission, key), { entry, created: false })
 })
 
-test('adds drying once to existing catalogs and preserves an operator’s drying draft', async (t) => {
-  const { path } = await temporaryDirectory(t)
-  for (const existingTitle of ['Своя программа', 'СУШКА']) {
-    const dbPath = join(path, `${existingTitle}.sqlite`)
+test('upgrades catalog v2 without duplicating drying programs or publishing a hidden catalog', async (t) => {
+  const { path, beforeRemoval } = await temporaryDirectory(t)
+  const cases = [
+    { title: 'Своя программа', published: true, addDrying: true },
+    { title: 'Своя программа', published: false, addDrying: true },
+    { title: 'СУШКА', published: false, addDrying: false },
+    { title: 'Сушка воздухом', published: true, addDrying: false },
+    { title: 'Турбо-сушка', published: true, addDrying: false },
+  ]
+  for (const [index, { title, published, addDrying }] of cases.entries()) {
+    const dbPath = join(path, `${index}.sqlite`)
     openContent(dbPath).close()
     const db = new DatabaseSync(dbPath)
+    const existing = { title, description: 'Описание', icon: 'drop', tariff: '25 ₽/мин' }
     try {
       // Versions 2 and 3 share the same table schema.
       db.exec('PRAGMA user_version = 2; DELETE FROM entries;')
       db.prepare(`
         INSERT INTO entries (collection, content, published, position, revision)
-        VALUES ('programs', ?, 0, ?, 2)
-      `).run(JSON.stringify({ title: existingTitle, description: 'Описание', icon: 'drop', tariff: '25 ₽/мин' }), maxCatalogPosition)
+        VALUES ('programs', ?, ?, ?, 2)
+      `).run(JSON.stringify(existing), Number(published), maxCatalogPosition)
     } finally {
       db.close()
     }
 
     const upgraded = openContent(dbPath)
-    const entries = upgraded.list('programs')
-    upgraded.close()
+    let entries
+    try {
+      entries = upgraded.list('programs')
+      assert.deepEqual(upgraded.list('programs', true).map(({ title }) => title),
+        entries.filter((entry) => entry.published).map(({ title }) => title))
+    } finally {
+      upgraded.close()
+    }
     assert.deepEqual(entries[0], {
-      id: 1, title: existingTitle, description: 'Описание', icon: 'drop', tariff: '25 ₽/мин',
-      position: maxCatalogPosition, revision: 2, published: false, createKey: null,
+      ...existing, id: 1, position: maxCatalogPosition, revision: 2, published, createKey: null,
     })
-    const hasExistingDrying = existingTitle === 'СУШКА'
-    assert.equal(entries.length, hasExistingDrying ? 1 : 2)
-    if (!hasExistingDrying) {
+    assert.equal(entries.length, addDrying ? 2 : 1)
+    if (addDrying) {
       assert.equal(entries[1].title, 'Сушка')
       assert.equal(entries[1].position, maxCatalogPosition)
-      assert.equal(entries[1].published, true)
+      assert.equal(entries[1].published, published)
       assert.equal(entries[1].tariff, '')
     }
 
     const reopened = openContent(dbPath)
-    try {
-      assert.deepEqual(reopened.list('programs'), entries)
-    } finally {
-      reopened.close()
-    }
+    beforeRemoval(reopened.close)
+    assert.deepEqual(reopened.list('programs'), entries)
   }
 })
 

@@ -12,7 +12,8 @@ const starterPrograms = [
 ]
 
 const schemaVersion = 3
-const insertStarterProgram = "INSERT INTO entries (collection, content, published, position) VALUES ('programs', ?, 1, ?)"
+const starterProgramPositionStep = 10
+const insertStarterProgram = "INSERT INTO entries (collection, content, published, position) VALUES ('programs', ?, ?, ?)"
 
 function addDryingProgram(db) {
   const program = {
@@ -21,15 +22,30 @@ function addDryingProgram(db) {
     icon: 'drying',
     tariff: '',
   }
+  const dryingTitles = new Set([
+    program.title.toLowerCase(),
+    'сушка воздухом',
+    'сушка кузова',
+    'сушка кузова воздухом',
+    'воздушная сушка',
+    'турбосушка',
+    'турбо сушка',
+  ])
   const entries = db.prepare(`
-    SELECT json_extract(content, '$.title') AS title, json_extract(content, '$.icon') AS icon, position
-    FROM entries WHERE collection = 'programs' ORDER BY position DESC
-  `).all()
-  const title = program.title.toLowerCase()
-  if (entries.some((entry) => entry.icon === program.icon || String(entry.title).trim().toLowerCase() === title)) return
+    SELECT json_extract(content, '$.title') AS title, json_extract(content, '$.icon') AS icon, published, position
+    FROM entries WHERE collection = 'programs'
+  `).iterate()
+  let lastPosition = 0
+  let hasPublishedProgram = false
+  for (const entry of entries) {
+    const title = String(entry.title).toLowerCase().replace(/[\s\p{Pd}]+/gu, ' ').trim()
+    if (entry.icon === program.icon || dryingTitles.has(title)) return
+    lastPosition = Math.max(lastPosition, entry.position)
+    hasPublishedProgram ||= entry.published === 1
+  }
 
-  const position = Math.min((entries[0]?.position ?? 0) + 10, maxCatalogPosition)
-  db.prepare(insertStarterProgram).run(JSON.stringify(program), position)
+  const position = Math.min(lastPosition + starterProgramPositionStep, maxCatalogPosition)
+  db.prepare(insertStarterProgram).run(JSON.stringify(program), Number(hasPublishedProgram), position)
 }
 
 function migrate(db) {
@@ -50,7 +66,7 @@ function migrate(db) {
     `)
     const seed = db.prepare(insertStarterProgram)
     starterPrograms.forEach(([title, description, icon], index) => {
-      seed.run(JSON.stringify({ title, description, icon, tariff: '' }), (index + 1) * 10)
+      seed.run(JSON.stringify({ title, description, icon, tariff: '' }), 1, (index + 1) * starterProgramPositionStep)
     })
   }
   if (version < 2) {
