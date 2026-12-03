@@ -24,13 +24,13 @@ const posterReady = () => poster.complete &&
   (!poster.naturalWidth || (paintedPoster && paintedPoster === poster.currentSrc))
 
 function updateStopButton() {
-  const hidden = !hasMediaArea || !video.hasAttribute('data-presented')
+  const hidden = !hasMediaArea || video.ended || !video.hasAttribute('data-presented')
   if (hidden && document.activeElement === stopButton) locationsLink.focus({ preventScroll: true })
   stopButton.hidden = hidden
 }
 
 function stop({ interrupted = false } = {}) {
-  if (!attempt) return
+  if (!attempt || video.ended) return
   if (interrupted && !video.hasAttribute('data-presented')) autoStarted = false
   const { deadline } = attempt
   attempt = undefined
@@ -74,6 +74,7 @@ function updatePlayback() {
     stop({ interrupted: true })
     return
   }
+  if (video.ended) return
   if (attempt) {
     if (!visible()) {
       if (!video.hasAttribute('data-presented')) {
@@ -126,12 +127,19 @@ video.addEventListener('timeupdate', () => {
 video.addEventListener('waiting', () => {
   if (attempt && !video.paused) armDeadline(attempt)
 })
+video.addEventListener('ended', () => {
+  if (attempt) {
+    clearDeadline(attempt)
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) video.setAttribute('data-presented', '')
+  }
+  updateStopButton()
+})
 video.addEventListener('error', () => {
   if (video.error) stop()
 })
 stopButton.addEventListener('click', () => stop())
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && visible()) stop()
+  if (event.key === 'Escape' && visible() && !video.ended) stop()
 })
 
 poster.addEventListener('load', preparePoster)
