@@ -129,7 +129,8 @@ main:focus { outline: none; }
 .hero-media picture { position: relative; z-index: 1; display: block; height: 100%; overflow: hidden; }
 .hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .hero-media video { position: absolute; inset: 0; }
-.hero-media video[data-presented] { z-index: 2; }
+/* Present the native poster while Safari decides whether the video can autoplay. */
+.hero-media video[src] { z-index: 2; }
 
 .hero-stop {
   position: absolute;

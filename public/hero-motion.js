@@ -39,6 +39,7 @@ function stop({ interrupted = false } = {}) {
   video.removeAttribute('data-presented')
   updateStopButton()
   video.removeAttribute('src')
+  video.removeAttribute('poster')
   video.load()
 }
 
@@ -64,6 +65,7 @@ function start() {
   const current = { pausedForVisibility: false }
   attempt = current
   video.muted = true
+  if (poster.naturalWidth) video.poster = poster.currentSrc
   const compact = !desktopPointer.matches || video.clientWidth <= 720 || connection?.effectiveType === '3g'
   armDeadline(current)
   video.src = compact ? video.dataset.compactSrc : video.dataset.wideSrc
