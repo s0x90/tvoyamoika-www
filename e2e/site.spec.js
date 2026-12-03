@@ -115,11 +115,21 @@ test.describe('hero motion on desktop', () => {
 
   test('keeps the poster through a failed video request and a reduced-motion preference', async ({ page }) => {
     await setFastConnection(page)
-    await page.route(heroVideoUrl, (route) => route.abort())
-    const failure = page.waitForEvent('requestfailed', { predicate: (request) => heroVideoUrl.test(request.url()) })
+    await page.route((url) => url.pathname === '/', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text()).replaceAll(
+        /data-(compact|wide)-src="[^"]+"/g, 'data-$1-src="/missing-hero-clip.mp4"',
+      )
+      await route.fulfill({ response, body })
+    })
+    await page.addInitScript(() => {
+      document.addEventListener('error', (event) => {
+        if (event.target.matches?.('[data-hero-video]')) event.target.setAttribute('data-media-failed', '')
+      }, true)
+    })
     await page.goto('/')
-    await failure
     const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-media-failed', '')
     await expect(video).not.toHaveAttribute('src')
     await expect(page.locator('[data-hero-media] img')).toBeVisible()
 
