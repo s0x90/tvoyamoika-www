@@ -6,7 +6,7 @@ installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$installer_dir/deploy/common.sh"
 deploy_user=moika
 checkout=/home/moika/www
-release=v0.2.0
+release=v0.2.1
 fingerprint=009A7F7C48707172B62D6BD465ED842C921D2ADD
 docker_socket=/var/run/docker.sock
 apt_dir=/etc/apt
