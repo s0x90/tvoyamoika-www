@@ -56,6 +56,8 @@ prod=(docker compose -p tvoyamoika-www --env-file .env -f compose.yaml -f compos
 
 If a deployment is interrupted, rerun the installer or updater to recover the pending deployment before retrying the release. If a failed candidate changed the SQLite schema, the updater stops it and prints the recovery image and snapshot paths. Run `./update.sh --restore` to restore that snapshot and restart the previous image without rebuilding. This discards catalog changes committed after the snapshot. The command validates the snapshot and keeps the previous database and any WAL or SHM files in a separate directory inside the content volume for investigation.
 
+The map release upgrades the catalog to version 4. Restoring an image from before that release requires a compatible catalog snapshot because the older admin would discard saved coordinates when editing a location.
+
 After verifying a release, retain the current image and the newest complete recovery directory. A pending deployment also needs the paths recorded in `data/deploy/pending`. Inspect `data/deploy/recovery.*/image` before removing retired images with `docker image rm <unused-image-tag>`. Remove only the corresponding retired `image`, `content.sqlite`, and `settings` files and their now empty directory.
 
 ## Publish a release image
@@ -96,7 +98,11 @@ The dev site opens at <http://127.0.0.1:8087/>. The script creates `.env.dev` on
 
 ## Manage content
 
-Use «Адреса» to add a location with its city and street address. Hours are optional. Enable «Показывать на сайте» to publish it. With this box off, it stays in the admin as a draft. The site builds a map search link from the published address.
+Use «Адреса» to add a location with its locality and street address or landmark. Hours are optional. Paste a pair such as `54.123456, 55.123456` into «Координаты» in latitude, longitude order. Enable «Показывать на сайте» to publish the entry. Published entries with coordinates link to their exact pin and appear on the embedded Yandex map when the full set fits in the widget URL. Published entries with an empty coordinate field link to an address search. Drafts stay in the admin.
+
+After deploying the version that supports location coordinates, sign in at `/admin` and run the [location import script](scripts/import-wash-locations.js) in that tab's developer console. Let the import finish, then refresh the admin. Review each draft and publish the entries you want to show.
+
+If the import stops, resolve the reported error and rerun the same script. It checks for previously imported rows, matching coordinates, and matching localities and addresses. If the script flags a missing or different pin, review the indicated row in «Адреса» and enter the suggested coordinates if they are correct.
 
 Use «Программы» to review the initial wash-program descriptions, add programs and enter verified tariffs. Lower values in «Порядок» appear first. Enter prices together with their unit when applicable, for example a price per minute. The list starts with general descriptions and empty tariffs. The location directory starts empty.
 

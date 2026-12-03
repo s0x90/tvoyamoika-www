@@ -36,7 +36,7 @@ test('rejects invalid bodies, field values, publication flags, positions and rev
   for (const revision of [undefined, 0, 1.5, '1', Number.MAX_SAFE_INTEGER + 1]) {
     assert.equal(readSubmission('locations', { ...location, revision }, true), null)
   }
-  for (const { key, max, required } of catalog.locations.fields) {
+  for (const { key, max, required } of catalog.locations.fields.filter(({ key }) => key !== 'coordinates')) {
     const invalid = [undefined, 1, '\ud800', 'x'.repeat(max + 1)]
     if (required) invalid.push('   ')
     for (const value of invalid) {
@@ -44,6 +44,14 @@ test('rejects invalid bodies, field values, publication flags, positions and rev
     }
     assert.equal(readSubmission('locations', { ...location, [key]: 'x'.repeat(max) }, false).content[key].length, max)
   }
+  const submitCoordinates = (coordinates) => readSubmission('locations', { ...location, coordinates }, false)
+  for (const value of [null, 123, '54.7', '91, 55.8', '54.7, -181', '1e1, 2', '1, 2, 3',
+    '90.000000000000001, 55.8', '54.7, -180.000000000000001']) {
+    assert.equal(submitCoordinates(value), null)
+  }
+  assert.equal(submitCoordinates('-90.0000, 180.000').content.coordinates, '-90.0000, 180.000')
+  assert.equal(submitCoordinates(' 54.740482, 55.798394 ').content.coordinates, '54.740482, 55.798394')
+  assert.equal(submitCoordinates(' ').content.coordinates, undefined)
   const program = { title: 'Режим', description: 'Описание', tariff: '', published: true, position: 0 }
   const iconField = catalog.programs.fields.find(({ key }) => key === 'icon')
   for (const { value: icon } of iconField.options) {
@@ -77,6 +85,32 @@ test('persists catalog records across restarts and seeds starter programs only o
   assert.deepEqual(reopened.create('locations', submission, key), { entry, created: false })
 })
 
+test('preserves omitted coordinates on updates and accepts interrupted legacy create retries', (t) => {
+  const db = openContent(':memory:')
+  t.after(db.close)
+  const key = randomUUID()
+  const legacy = {
+    content: { title: location.title, city: location.city, address: location.address, hours: location.hours },
+    published: location.published,
+    position: location.position,
+  }
+  const { entry } = db.create('locations', legacy, key)
+  for (const body of [location, { ...location, coordinates: ' ' }]) {
+    assert.deepEqual(db.create('locations', readSubmission('locations', body, false), key), { entry, created: false })
+  }
+
+  const updateLocation = (fields) => db.update('locations', entry.id, readSubmission('locations', { ...location, ...fields }, true))
+  const coordinates = '54.740482, 55.798394'
+  assert.equal(updateLocation({ coordinates, revision: 1 }).entry.coordinates, coordinates)
+  assert.deepEqual(updateLocation({ coordinates: '', revision: 1 }), { entry: undefined, exists: true })
+  const retained = updateLocation({ title: 'Новый адрес', revision: 2 }).entry
+  assert.equal(retained.coordinates, coordinates)
+  assert.equal(retained.title, 'Новый адрес')
+  const cleared = updateLocation({ coordinates: ' ', revision: 3 }).entry
+  assert.equal(Object.hasOwn(cleared, 'coordinates'), false)
+  assert.deepEqual(db.list('locations').map(({ createKey, ...row }) => row), [cleared])
+})
+
 test('upgrades catalog v2 without duplicating drying programs or publishing a hidden catalog', async (t) => {
   const { path, beforeRemoval } = await temporaryDirectory(t)
   const cases = [
@@ -96,7 +130,7 @@ test('upgrades catalog v2 without duplicating drying programs or publishing a hi
     const db = new DatabaseSync(dbPath)
     const existing = { title, description: 'Описание', icon: 'drop', tariff: '25 ₽/мин' }
     try {
-      // Versions 2 and 3 share the same table schema.
+      // Versions 2 through 4 share the same table schema.
       db.exec('PRAGMA user_version = 2; DELETE FROM entries;')
       db.prepare(`
         INSERT INTO entries (collection, content, published, position, revision)
@@ -130,6 +164,56 @@ test('upgrades catalog v2 without duplicating drying programs or publishing a hi
     beforeRemoval(reopened.close)
     assert.deepEqual(reopened.list('programs'), entries)
   }
+})
+
+test('advances catalog v3 without rewriting its entries and persists coordinates after upgrade', async (t) => {
+  const directory = await temporaryDirectory(t)
+  const path = join(directory.path, 'v3.sqlite')
+  const key = randomUUID()
+  const { content, published, position } = readSubmission('locations', location, false)
+  const legacyDb = openContent(path)
+  let legacyLocations, legacyPrograms
+  try {
+    legacyDb.create('locations', { content, published, position }, key)
+    legacyDb.create('programs', {
+      content: { title: 'Своя программа', description: 'Описание', icon: 'drop', tariff: '25 ₽/мин' },
+      published: false,
+      position: 100,
+    }, randomUUID())
+    legacyLocations = legacyDb.list('locations')
+    legacyPrograms = legacyDb.list('programs')
+  } finally {
+    legacyDb.close()
+  }
+
+  const storage = new DatabaseSync(path)
+  directory.beforeRemoval(() => storage.close())
+  storage.exec('PRAGMA user_version = 3')
+  const storedSchema = storage.prepare('PRAGMA schema_version').get().schema_version
+  const inspectEntries = storage.prepare('SELECT * FROM entries ORDER BY id')
+  const storedEntries = inspectEntries.all()
+  const upgraded = openContent(path)
+  const firstLocation = legacyLocations[0]
+  const coordinates = '54.740482, 55.798394'
+  try {
+    assert.equal(storage.prepare('PRAGMA user_version').get().user_version, 4)
+    assert.equal(storage.prepare('PRAGMA schema_version').get().schema_version, storedSchema)
+    assert.deepEqual(inspectEntries.all(), storedEntries)
+    assert.deepEqual(upgraded.list('locations'), legacyLocations)
+    assert.deepEqual(upgraded.list('programs'), legacyPrograms)
+
+    const submission = readSubmission('locations', { ...firstLocation, coordinates, published: true }, true)
+    const { entry } = upgraded.update('locations', firstLocation.id, submission)
+    assert.equal(entry.coordinates, coordinates)
+  } finally {
+    upgraded.close()
+  }
+
+  const reopened = openContent(path)
+  directory.beforeRemoval(reopened.close)
+  assert.deepEqual(reopened.list('locations', true), [{
+    ...content, id: firstLocation.id, position, published: true, revision: firstLocation.revision + 1, coordinates,
+  }])
 })
 
 test('refuses databases from a newer version and leaves their version intact', async (t) => {

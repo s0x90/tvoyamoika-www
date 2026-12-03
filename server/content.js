@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { catalog, maxCatalogPosition } from '../shared/catalog.js'
+import { catalog, maxCatalogPosition, parseCoordinates } from '../shared/catalog.js'
 
 const starterPrograms = [
   ['Активная пена', 'Размягчает дорожную грязь перед основной мойкой.', 'foam'],
@@ -11,7 +11,8 @@ const starterPrograms = [
   ['Осмос', 'Финальное ополаскивание очищенной водой уменьшает разводы.', 'osmosis'],
 ]
 
-const schemaVersion = 3
+// Version 4 protects coordinates in the location JSON. Older writers replace that JSON and drop the field.
+const schemaVersion = 4
 const starterProgramPositionStep = 10
 const insertStarterProgram = "INSERT INTO entries (collection, content, published, position) VALUES ('programs', ?, ?, ?)"
 
@@ -83,6 +84,7 @@ function migrate(db) {
     `)
   }
   if (version < 3) addDryingProgram(db)
+  // Version 4 advances the write-compatibility marker without rewriting any rows.
   if (version < schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion};`)
   db.exec('COMMIT;')
 }
@@ -107,7 +109,8 @@ function contentRepository(db) {
   const readiness = db.prepare('SELECT id FROM entries LIMIT 1')
   const update = db.prepare(`
     UPDATE entries
-    SET content = ?, published = ?, position = ?, revision = revision + 1
+    SET content = json_patch(?, CASE WHEN ? THEN json_object('coordinates', json_extract(content, '$.coordinates')) ELSE '{}' END),
+        published = ?, position = ?, revision = revision + 1
     WHERE collection = ? AND id = ? AND revision = ?
     RETURNING ${entryColumns}
   `)
@@ -130,8 +133,8 @@ function contentRepository(db) {
       const { create_fingerprint: recorded, ...previous } = byCreateKey.get(collection, key)
       return { entry: recorded === fingerprint ? readEntry(previous) : null, created: false }
     },
-    update(collection, id, { content, published, position, revision }) {
-      const entry = update.get(JSON.stringify(content), Number(published), position, collection, id, revision)
+    update(collection, id, { content, published, position, revision, preserveCoordinates = false }) {
+      const entry = update.get(JSON.stringify(content), Number(preserveCoordinates), Number(published), position, collection, id, revision)
       return { entry: entry && readEntry(entry), exists: Boolean(entry ?? one.get(collection, id)) }
     },
     ready: () => readiness.get(),
@@ -164,12 +167,19 @@ export function readSubmission(collection, body, existing) {
 
   const content = {}
   for (const { key, max, required, options } of catalog[collection].fields) {
+    // Omit empty coordinates so retries of older create requests keep their original fingerprint.
+    if (key === 'coordinates' && body[key] === undefined) continue
     if (typeof body[key] !== 'string') return null
     const value = body[key].trim()
     if (!value.isWellFormed() || value.length > max || (required && !value)) return null
     if (options && !options.some((option) => option.value === value)) return null
+    if (key === 'coordinates') {
+      if (!value) continue
+      if (!parseCoordinates(value)) return null
+    }
     content[key] = value
   }
 
-  return { content, published: body.published, position: body.position, revision: body.revision }
+  const preserveCoordinates = existing && collection === 'locations' && body.coordinates === undefined
+  return { content, published: body.published, position: body.position, revision: body.revision, preserveCoordinates }
 }

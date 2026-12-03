@@ -31,8 +31,8 @@ async function signIn(page) {
 
 async function fillLocation(dialog, title) {
   await dialog.getByLabel('Название').fill(title)
-  await dialog.getByLabel('Город').fill(location.city)
-  await dialog.getByLabel('Улица и номер дома').fill(location.address)
+  await dialog.getByLabel('Населённый пункт').fill(location.city)
+  await dialog.getByLabel('Адрес или ориентир').fill(location.address)
   await dialog.getByLabel('Часы работы').fill(location.hours)
 }
 
@@ -78,18 +78,25 @@ test('signs in, persists a draft, publishes it, and signs out', async ({ page, r
   await add.click()
   await expect(dialog.getByRole('heading')).toBeFocused()
   await fillLocation(dialog, draftTitle)
+  await dialog.getByLabel('Координаты').fill('54.740482, 999')
+  await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(dialog.getByRole('alert').filter({ hasText: 'Введите широту и долготу' })).toBeVisible()
+  await dialog.getByLabel('Координаты').fill('54.740482, 55.798394')
   await dialog.getByRole('button', { name: 'Сохранить' }).click()
   await expect(page.getByRole('status')).toHaveText('Черновик сохранён.')
   await expect(add).toBeFocused()
   const home = await request.get('/')
   await expect(home).toBeOK()
-  expect(await home.text()).not.toContain(draftTitle)
+  const draftHtml = await home.text()
+  expect(draftHtml).not.toContain(draftTitle)
+  expect(draftHtml).not.toContain('map-widget')
 
   await page.reload()
   const row = page.getByRole('row').filter({ hasText: draftTitle })
   await expect(row).toContainText('Черновик')
   await row.getByRole('button', { name: 'Редактировать: ' + draftTitle }).click()
   await expect(dialog.getByLabel('Часы работы')).toHaveValue(location.hours)
+  await expect(dialog.getByLabel('Координаты')).toHaveValue('54.740482, 55.798394')
   await dialog.getByRole('checkbox', { name: 'Показывать на сайте' }).check()
   await dialog.getByRole('button', { name: 'Сохранить' }).click()
   await expect(page.getByRole('status')).toHaveText('Запись опубликована.')
@@ -102,11 +109,18 @@ test('signs in, persists a draft, publishes it, and signs out', async ({ page, r
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Вход в панель управления' })).toBeVisible()
 
+  await page.route('https://yandex.ru/map-widget/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p>Карта</p>' }))
   await page.goto('/#locations')
   const published = page.locator('#locations').getByRole('listitem').filter({ hasText: draftTitle })
   await expect(published).toContainText(location.hours)
   const map = await published.getByRole('link', { name: /На карте/ }).getAttribute('href')
-  expect(new URL(map).searchParams.get('text')).toBe(`${location.city}, ${location.address}`)
+  expect(new URL(map).searchParams.get('pt')).toBe('55.798394,54.740482')
+  const frame = page.locator('iframe[title="Адреса моек на Яндекс Картах"]')
+  await frame.scrollIntoViewIfNeeded()
+  await expect(frame.contentFrame().getByText('Карта')).toBeVisible()
+  const widgetUrl = new URL(await frame.getAttribute('src'))
+  expect(widgetUrl.origin).toBe('https://yandex.ru')
+  expect(widgetUrl.searchParams.get('pt')).toBe('55.798394,54.740482')
   assertNoPageErrors()
 })
 
@@ -139,9 +153,11 @@ test('restores the form and reuses its create key when a request never reached t
   await page.goto('/admin')
   await signIn(page)
   const title = 'Адрес после повторной отправки'
+  const coordinates = '54.740482, 55.798394'
   let key
   await page.route('**/admin/api/content/locations', async (route) => {
     if (route.request().method() !== 'POST') return route.continue()
+    expect(route.request().postDataJSON().coordinates).toBe(coordinates)
     const requestKey = await route.request().headerValue(idempotencyHeader)
     if (key) {
       expect(requestKey).toBe(key)
@@ -157,12 +173,14 @@ test('restores the form and reuses its create key when a request never reached t
   const save = dialog.getByRole('button', { name: 'Сохранить' })
   await page.getByRole('button', { name: 'Добавить адрес' }).click()
   await fillLocation(dialog, title)
+  await dialog.getByLabel('Координаты').fill(coordinates)
   await save.click()
   await expect(dialog.getByRole('alert').filter({ hasText: 'Не удалось связаться с сервером' })).toBeVisible()
 
   await page.reload()
   await page.getByRole('button', { name: 'Продолжить добавление' }).click()
   await expect(dialog.getByLabel('Название')).toHaveValue(title)
+  await expect(dialog.getByLabel('Координаты')).toHaveValue(coordinates)
   await save.click()
   await expect(page.getByRole('status')).toHaveText('Черновик сохранён.')
   await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1)

@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { adminRequestHeader, idempotencyHeader } from '../shared/admin-contract.js'
 import { makeApp } from '../server/app.js'
+import { locationMapUrl, locationsMapEmbedUrl } from '../server/yandex-maps.js'
 import { brand, colors } from '../shared/brand.js'
 import { credentials, location, startTestApp, temporaryDirectory } from './fixtures.js'
 
@@ -174,9 +175,12 @@ test('retrying an interrupted create returns one row and cannot overwrite its co
   const cookie = await login()
   const key = randomUUID()
   const create = (body) => admin('/content/locations', { method: 'POST', body, cookie, key })
-  const results = await Promise.all([create(location), create(location)])
+  const inputs = [location, { ...location, coordinates: '' }]
+  const results = await Promise.all(inputs.map(create))
   assert.deepEqual(results.map(({ status }) => status).sort(), [200, 201])
-  const [entry, replay] = await Promise.all(results.map((response) => response.json()))
+  const winner = results.findIndex(({ status }) => status === 201)
+  const [entry, replay] = await Promise.all([results[winner].json(), results[1 - winner].json()])
+  assert.equal(entry.coordinates, inputs[winner].coordinates || undefined)
   assert.deepEqual(replay, entry)
   assert.equal((await create({ ...location, published: true })).status, 409)
 
@@ -192,6 +196,67 @@ test('retrying an interrupted create returns one row and cannot overwrite its co
   const html = await (await request('/')).text()
   assert.match(html, /Проверка публикации/)
   assert.ok(!html.includes(key))
+})
+
+test('builds the Yandex map from published pins and keeps address-only links', async (t) => {
+  const { admin, login, request } = await start(t)
+  const cookie = await login()
+  const endpoint = '/content/locations'
+  const create = async (coordinates, published) => {
+    const body = { ...location, coordinates, published }
+    const response = await admin(endpoint, { method: 'POST', body, cookie, key: randomUUID() })
+    assert.equal(response.status, 201)
+    return response.json()
+  }
+  const pin = await create('54.74, 55.79', true)
+  const secondPin = await create('54.49, 55.90', true)
+  await create('54.63, 55.91', false)
+  await create(undefined, true)
+
+  const home = await request('/')
+  assert.match(home.headers.get('content-security-policy'), /frame-src https:\/\/yandex\.ru$/)
+  const html = await home.text()
+  const widgetUrl = new URL(html.match(/<iframe src="([^"]+)"/)[1].replaceAll('&amp;', '&'))
+  assert.equal(widgetUrl.searchParams.get('pt'), '55.79,54.74~55.9,54.49')
+  assert.ok(html.includes('https://yandex.ru/maps/?pt=55.79%2C54.74'))
+  const address = new URLSearchParams({ text: `${location.city}, ${location.address}` })
+  assert.ok(html.includes('https://yandex.ru/maps/?' + address))
+  assert.doesNotMatch(html, /55\.91%2C54\.63/)
+
+  const cleared = await admin(endpoint + '/' + pin.id, { method: 'PUT', body: { ...pin, coordinates: '' }, cookie })
+  assert.equal(cleared.status, 200)
+  assert.doesNotMatch(await (await request('/')).text(), /55\.79%2C54\.74/)
+
+  const unpublished = await admin(endpoint + '/' + secondPin.id, { method: 'PUT', body: { ...secondPin, published: false }, cookie })
+  assert.equal(unpublished.status, 200)
+  const withoutPins = await request('/')
+  assert.doesNotMatch(withoutPins.headers.get('content-security-policy'), /frame-src/)
+  const withoutWidget = await withoutPins.text()
+  assert.doesNotMatch(withoutWidget, /<iframe/)
+  assert.ok(withoutWidget.includes('https://yandex.ru/maps/?' + address))
+})
+
+test('fits nearby pins across the antimeridian and serializes small coordinates in decimal notation', () => {
+  const location = { coordinates: '0.0000001, 179.99' }
+  const widgetUrl = new URL(locationsMapEmbedUrl([location, { coordinates: '0, -179.99' }]))
+  assert.equal(widgetUrl.searchParams.get('pt'), '179.99,0.0000001~-179.99,0')
+  assert.equal(Math.abs(Number(widgetUrl.searchParams.get('ll').split(',')[0])), 180)
+  assert.ok(Number(widgetUrl.searchParams.get('z')) >= 13)
+  assert.equal(new URL(locationMapUrl(location)).searchParams.get('pt'), '179.99,0.0000001')
+})
+
+test('omits an oversized widget while keeping individual location links', () => {
+  const locations = Array.from({ length: 100 }, (_, index) => ({
+    coordinates: `54.123456, 55.123456${index}`,
+  }))
+  function* oversizedCatalog() {
+    yield* locations
+    assert.fail('Widget generation kept scanning after the URL exceeded its budget')
+  }
+  assert.equal(locationsMapEmbedUrl(oversizedCatalog()), null)
+  assert.equal(new URL(locationMapUrl(locations.at(-1))).searchParams.get('pt'), '55.12345699,54.123456')
+  const repeatedPin = new URL(locationsMapEmbedUrl(locations.map(() => locations[0])))
+  assert.equal(repeatedPin.searchParams.get('pt'), '55.123456,54.123456')
 })
 
 test('migrates the original database and keeps public rendering available for legacy malformed text', async (t) => {
