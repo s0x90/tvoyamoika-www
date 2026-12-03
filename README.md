@@ -76,13 +76,21 @@ To rebuild an existing tag, run `gh workflow run release-image.yml -f tag=v1.2.3
 
 Registry retention protects the five newest tagged versions and removes older tagged versions and untagged manifests in batches of up to 50 per run. After the first publish, check that the repository has admin access under **Manage Actions access** in the GHCR package settings. A run with zero eligible versions checks package visibility. The first successful deletion confirms write access.
 
-To deploy a published image, configure Git on the Linux amd64 deployment host with the authorized release signing keys. The installer requires a fully trusted OpenPGP signature or an SSH signature from Git's configured allowed-signers file. If the GHCR package is private, sign in with `docker login ghcr.io -u <github-user>` using a classic personal access token with `read:packages` and access to the package. Use a deployment checkout that supports `--release`.
+To deploy a published image, run `install.sh` from the existing production checkout on the Linux amd64 deployment host. The installer requires a fully trusted OpenPGP signature or an SSH signature from Git's configured allowed-signers file. An installer with automatic keyring selection uses the trusted OpenPGP keyring provisioned by bootstrap when `GNUPGHOME` is unset. Set `GNUPGHOME` explicitly to select a different keyring. If the GHCR package is private, sign in with `docker login ghcr.io -u <github-user>` using a classic personal access token with `read:packages` and access to the package.
 
 ```sh
 ./install.sh --release v1.2.3
 ```
 
-The installer holds the production lock while verifying the tag, pulling the matching image, checking out the release and deploying by local image ID. It applies the same readiness and recovery checks as a source deployment. Repeat the command with the same tag to retry an interrupted registry deployment. For separately managed Caddy, add `--skip-caddy`. Use `git switch master` before returning to the `./update.sh` workflow.
+The installer holds the production lock while verifying the tag, pulling the matching image, switching the checkout to the release commit in detached HEAD state and deploying by local image ID. It applies the same readiness and recovery checks as a source deployment. Repeat the command with the same tag to retry an interrupted registry deployment. For separately managed Caddy, add `--skip-caddy`. Use `git switch master` before returning to the `./update.sh` workflow.
+
+If the production checkout is still on an older signed release such as `v0.2.0`, its installer supports `--release`. To use the bootstrap keyring, run this command from the production checkout under the account that ran bootstrap.
+
+```sh
+GNUPGHOME="$HOME/.config/tvoyamoika/release-gnupg" ./install.sh --release v1.2.3
+```
+
+Alternatively, switch the existing production checkout to a trusted revision whose installer supports automatic keyring selection, then run `./install.sh --release v1.2.3`. Keep the existing `.env` and `data/` in place. Both paths require the target tag to pass signature verification before installation.
 
 ## Develop with Docker Compose
 
