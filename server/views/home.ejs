@@ -86,7 +86,7 @@
                   <p><%= location.city %>, <%= location.address %></p>
                   <% if (location.hours) { %><p class="hours"><%= location.hours %></p><% } %>
                 </div>
-                <a class="button location-link" href="<%= mapUrl(location) %>" aria-label="На карте: <%= location.city %>, <%= location.address %>">На карте <%- include('parts/icon', { name: 'diagonal' }) %></a>
+                <a class="button location-link" href="<%= locationMapUrl(location) %>" aria-label="На карте: <%= location.city %>, <%= location.address %>">На карте <%- include('parts/icon', { name: 'diagonal' }) %></a>
               </li>
             <% } %>
           </ul>
@@ -94,6 +94,11 @@
           <div class="location-empty"><%- include('parts/icon', { name: 'pin' }) %><p>Адреса пока не опубликованы.</p></div>
         <% } %>
       </div>
+      <% if (mapEmbedUrl) { %>
+        <div class="rail locations-map">
+          <iframe src="<%= mapEmbedUrl %>" title="Адреса моек на Яндекс Картах" loading="lazy"></iframe>
+        </div>
+      <% } %>
     </section>
 
     <section class="section faq" id="faq" aria-labelledby="faq-title">

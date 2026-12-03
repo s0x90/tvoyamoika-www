@@ -96,7 +96,9 @@ The dev site opens at <http://127.0.0.1:8087/>. The script creates `.env.dev` on
 
 ## Manage content
 
-Use «Адреса» to add a location with its city and street address. Hours are optional. Enable «Показывать на сайте» to publish it. With this box off, it stays in the admin as a draft. The site builds a map search link from the published address.
+Use «Адреса» to add a location with its locality and street address or landmark. Hours are optional. Paste a pair such as `54.123456, 55.123456` into «Координаты» in latitude, longitude order. Enable «Показывать на сайте» to publish the entry. Published entries with coordinates appear on the embedded Yandex map and link to their exact pin. Published entries with an empty coordinate field link to an address search. Drafts stay in the admin.
+
+To prefill the four initial locations, sign in at `/admin` and run the [location import script](scripts/import-wash-locations.js) in the browser developer console. Refresh the admin, review each draft address or landmark, and publish the entries you want to show.
 
 Use «Программы» to review the initial wash-program descriptions, add programs and enter verified tariffs. Lower values in «Порядок» appear first. Enter prices together with their unit when applicable, for example a price per minute. The list starts with general descriptions and empty tariffs. The location directory starts empty.
 

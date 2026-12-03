@@ -12,7 +12,7 @@ import { VSelect } from 'vuetify/components/VSelect'
 import { VTable } from 'vuetify/components/VTable'
 import { VTextField } from 'vuetify/components/VTextField'
 import { VTextarea } from 'vuetify/components/VTextarea'
-import { catalog, maxCatalogPosition } from '../../shared/catalog.js'
+import { catalog, invalidCoordinatesMessage, maxCatalogPosition, parseCoordinates } from '../../shared/catalog.js'
 import { adminRequest } from './api.js'
 import { readPendingCreation, writePendingCreation } from './pending-creation.js'
 
@@ -73,6 +73,10 @@ async function save() {
   const { id, position, ...fields } = draft.value
   if (position === '' || position === null || config.fields.some(({ key, required }) => required && !fields[key].trim())) {
     formError.value = 'Заполните обязательные поля.'
+    return
+  }
+  if (fields.coordinates?.trim() && !parseCoordinates(fields.coordinates)) {
+    formError.value = invalidCoordinatesMessage
     return
   }
 
@@ -176,6 +180,8 @@ watch(dialog, (open) => {
                 v-else
                 v-model="draft[field.key]"
                 :label="field.label"
+                :hint="field.hint"
+                :persistent-hint="Boolean(field.hint)"
                 :maxlength="field.max"
                 :required="field.required"
                 :disabled="saving"

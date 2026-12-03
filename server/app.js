@@ -7,6 +7,7 @@ import { adminPasswordMaxLength, adminPasswordMinLength, adminUserMaxLength } fr
 import { brand, colors } from '../shared/brand.js'
 import { adminApi } from './admin.js'
 import { openContent } from './content.js'
+import { locationMapUrl, locationsMapEmbedUrl, yandexMapsOrigin } from './yandex-maps.js'
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 const paletteCSS = ':root{' + Object.entries(colors).map(([key, value]) => `--wash-${key}:${value}`).join(';') + '}'
@@ -35,12 +36,6 @@ function checkAdminBuild(adminDir) {
     if (!statSync(filename).isFile()) throw new Error('Expected an admin asset file')
     accessSync(filename, constants.R_OK)
   }
-}
-
-function mapUrl({ city, address }) {
-  const url = new URL('https://yandex.ru/maps/')
-  url.searchParams.set('text', city + ', ' + address)
-  return url.href
 }
 
 export function makeApp({
@@ -110,10 +105,14 @@ export function makeApp({
   app.get('/admin', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(join(adminDir, 'index.html')))
 
   app.get('/', (_req, res) => {
+    const locations = content.list('locations', true)
+    const mapEmbedUrl = locationsMapEmbedUrl(locations)
+    if (mapEmbedUrl) res.set('Content-Security-Policy', basePolicy + '; frame-src ' + yandexMapsOrigin)
     res.set('Cache-Control', 'no-cache').render('home', {
       programs: content.list('programs', true),
-      locations: content.list('locations', true),
-      mapUrl,
+      locations,
+      locationMapUrl,
+      mapEmbedUrl,
     })
   })
 

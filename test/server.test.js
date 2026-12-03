@@ -174,7 +174,7 @@ test('retrying an interrupted create returns one row and cannot overwrite its co
   const cookie = await login()
   const key = randomUUID()
   const create = (body) => admin('/content/locations', { method: 'POST', body, cookie, key })
-  const results = await Promise.all([create(location), create(location)])
+  const results = await Promise.all([create(location), create({ ...location, coordinates: '' })])
   assert.deepEqual(results.map(({ status }) => status).sort(), [200, 201])
   const [entry, replay] = await Promise.all(results.map((response) => response.json()))
   assert.deepEqual(replay, entry)
@@ -192,6 +192,36 @@ test('retrying an interrupted create returns one row and cannot overwrite its co
   const html = await (await request('/')).text()
   assert.match(html, /Проверка публикации/)
   assert.ok(!html.includes(key))
+})
+
+test('builds the Yandex map from published pins and keeps address-only links', async (t) => {
+  const { admin, login, request } = await start(t)
+  const cookie = await login()
+  const endpoint = '/content/locations'
+  const create = async (coordinates, published) => {
+    const body = { ...location, coordinates, published }
+    const response = await admin(endpoint, { method: 'POST', body, cookie, key: randomUUID() })
+    assert.equal(response.status, 201)
+    return response.json()
+  }
+  const pin = await create('54.74, 55.79', true)
+  await create('54.49, 55.90', true)
+  await create('54.63, 55.91', false)
+  await create(undefined, true)
+
+  const home = await request('/')
+  assert.match(home.headers.get('content-security-policy'), /frame-src https:\/\/yandex\.ru$/)
+  const html = await home.text()
+  const widgetUrl = new URL(html.match(/<iframe src="([^"]+)"/)[1].replaceAll('&amp;', '&'))
+  assert.equal(widgetUrl.searchParams.get('pt'), '55.79,54.74~55.9,54.49')
+  assert.ok(html.includes('https://yandex.ru/maps/?pt=55.79%2C54.74'))
+  const address = new URLSearchParams({ text: `${location.city}, ${location.address}` })
+  assert.ok(html.includes('https://yandex.ru/maps/?' + address))
+  assert.doesNotMatch(html, /55\.91%2C54\.63/)
+
+  const cleared = await admin(endpoint + '/' + pin.id, { method: 'PUT', body: { ...pin, coordinates: '' }, cookie })
+  assert.equal(cleared.status, 200)
+  assert.doesNotMatch(await (await request('/')).text(), /55\.79%2C54\.74/)
 })
 
 test('migrates the original database and keeps public rendering available for legacy malformed text', async (t) => {

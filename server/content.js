@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { catalog, maxCatalogPosition } from '../shared/catalog.js'
+import { catalog, maxCatalogPosition, parseCoordinates } from '../shared/catalog.js'
 
 const starterPrograms = [
   ['Активная пена', 'Размягчает дорожную грязь перед основной мойкой.', 'foam'],
@@ -164,10 +164,16 @@ export function readSubmission(collection, body, existing) {
 
   const content = {}
   for (const { key, max, required, options } of catalog[collection].fields) {
+    // Omit empty coordinates so retries of older create requests keep their original fingerprint.
+    if (key === 'coordinates' && body[key] === undefined) continue
     if (typeof body[key] !== 'string') return null
     const value = body[key].trim()
     if (!value.isWellFormed() || value.length > max || (required && !value)) return null
     if (options && !options.some((option) => option.value === value)) return null
+    if (key === 'coordinates') {
+      if (!value) continue
+      if (!parseCoordinates(value)) return null
+    }
     content[key] = value
   }
 

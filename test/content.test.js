@@ -36,7 +36,7 @@ test('rejects invalid bodies, field values, publication flags, positions and rev
   for (const revision of [undefined, 0, 1.5, '1', Number.MAX_SAFE_INTEGER + 1]) {
     assert.equal(readSubmission('locations', { ...location, revision }, true), null)
   }
-  for (const { key, max, required } of catalog.locations.fields) {
+  for (const { key, max, required } of catalog.locations.fields.filter(({ key }) => key !== 'coordinates')) {
     const invalid = [undefined, 1, '\ud800', 'x'.repeat(max + 1)]
     if (required) invalid.push('   ')
     for (const value of invalid) {
@@ -44,6 +44,12 @@ test('rejects invalid bodies, field values, publication flags, positions and rev
     }
     assert.equal(readSubmission('locations', { ...location, [key]: 'x'.repeat(max) }, false).content[key].length, max)
   }
+  const submitCoordinates = (coordinates) => readSubmission('locations', { ...location, coordinates }, false)
+  for (const value of [null, 123, '54.7', '91, 55.8', '54.7, -181', '1e1, 2', '1, 2, 3']) {
+    assert.equal(submitCoordinates(value), null)
+  }
+  assert.equal(submitCoordinates(' 54.740482, 55.798394 ').content.coordinates, '54.740482, 55.798394')
+  assert.equal(submitCoordinates(' ').content.coordinates, undefined)
   const program = { title: 'Режим', description: 'Описание', tariff: '', published: true, position: 0 }
   const iconField = catalog.programs.fields.find(({ key }) => key === 'icon')
   for (const { value: icon } of iconField.options) {
