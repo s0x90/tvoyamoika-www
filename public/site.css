@@ -316,6 +316,7 @@ main:focus { outline: none; }
 .location-link .icon { width: 1.05rem; height: 1.05rem; }
 
 .locations-map { margin-block-start: clamp(1.65rem, 4vw, 3.5rem); }
+.locations-map button { font-family: inherit; cursor: pointer; }
 .locations-map iframe {
   display: block;
   inline-size: 100%;

@@ -6,6 +6,9 @@
     description: 'Программы мойки, пошаговая инструкция и адреса моек самообслуживания «Твоя Мойка».'
   }) %>
   <script type="module" src="/static/hero-motion.js?v=14"></script>
+  <% if (mapEmbedUrl) { %>
+    <script type="module" src="/static/locations-map.js"></script>
+  <% } %>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
@@ -98,8 +101,11 @@
         <% } %>
       </div>
       <% if (mapEmbedUrl) { %>
-        <div class="rail locations-map">
-          <iframe src="<%= mapEmbedUrl %>" title="Адреса моек на Яндекс Картах" loading="lazy"></iframe>
+        <div class="rail locations-map" data-locations-map hidden>
+          <button type="button" class="button button-primary">Показать карту</button>
+          <template>
+            <iframe src="<%= mapEmbedUrl %>" title="Адреса моек на Яндекс Картах"></iframe>
+          </template>
         </div>
       <% } %>
     </section>

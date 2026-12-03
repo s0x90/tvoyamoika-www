@@ -228,7 +228,7 @@ test('builds the Yandex map from published pins and keeps address-only links', a
   const home = await request('/')
   assert.match(home.headers.get('content-security-policy'), /frame-src https:\/\/yandex\.ru$/)
   const html = await home.text()
-  const widgetUrl = new URL(html.match(/<iframe src="([^"]+)"/)[1].replaceAll('&amp;', '&'))
+  const widgetUrl = new URL(html.match(/<template>\s*<iframe src="([^"]+)"/)[1].replaceAll('&amp;', '&'))
   assert.equal(widgetUrl.searchParams.get('pt'), '55.79,54.74~55.9,54.49')
   assert.equal(widgetUrl.searchParams.get('scroll'), 'false')
   assert.ok(html.includes('https://yandex.ru/maps/?pt=55.79%2C54.74'))
@@ -246,6 +246,7 @@ test('builds the Yandex map from published pins and keeps address-only links', a
   assert.doesNotMatch(withoutPins.headers.get('content-security-policy'), /frame-src/)
   const withoutWidget = await withoutPins.text()
   assert.doesNotMatch(withoutWidget, /<iframe/)
+  assert.doesNotMatch(withoutWidget, /locations-map\.js/)
   assert.ok(withoutWidget.includes('https://yandex.ru/maps/?' + address))
 })
 
