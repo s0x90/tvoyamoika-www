@@ -69,16 +69,11 @@ async function setConnection(page, settings = null) {
 test.describe('hero motion on touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('plays the compact clip without a button and stops on a tap', async ({ page, browserName }) => {
+  test('autoplays the compact clip without a button and stops on a tap', async ({ page }) => {
     await setConnection(page, { effectiveType: '4g', downlink: 1.6, rtt: 180 })
     await page.goto('/')
     const stage = page.locator('[data-hero-stage]')
     const video = stage.locator('[data-hero-video]')
-    if (browserName === 'webkit') {
-      // WebKit can require a gesture for muted playback on touch devices.
-      await expect(page.locator('[data-presented], [data-awaiting-gesture]')).toBeVisible()
-      if (await stage.getAttribute('data-awaiting-gesture') !== null) await video.tap()
-    }
     await expect(video).toHaveAttribute('src', /hero-compact\./)
     await expect(video).toHaveAttribute('data-presented', '')
     await expect(stage.getByRole('button')).toHaveCount(0)
@@ -89,20 +84,20 @@ test.describe('hero motion on touch', () => {
 })
 
 test.describe('hero motion on desktop', () => {
-  test('autoplays without network estimates and holds the final frame', async ({ page }) => {
+  test('autoplays without network estimates and loops back to the opening', async ({ page }) => {
     await setConnection(page)
     await page.goto('/')
     const video = page.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('data-presented', '')
     await expect(video).toHaveAttribute('src', /hero-wide\./)
-    await video.evaluate((element) => { element.playbackRate = 4 })
-    await expect.poll(() => video.evaluate((element) => element.ended)).toBe(true)
-    await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).hover()
-    await page.locator('#locations').scrollIntoViewIfNeeded()
-    await page.locator('[data-hero-stage]').scrollIntoViewIfNeeded()
-    await expect.poll(() => video.evaluate((element) => element.ended)).toBe(true)
+    await video.evaluate((element) => new Promise((resolve) => {
+      element.addEventListener('seeked', resolve, { once: true })
+      element.currentTime = element.duration - 0.4
+    }))
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeLessThan(2)
+    await expect(video).toHaveJSProperty('paused', false)
     await expect(video).toHaveAttribute('data-presented', '')
-    await expect(page.locator('[data-hero-motion-hint]')).toBeHidden()
+    await expect(page.locator('[data-hero-motion-hint]')).toBeVisible()
   })
 
   test('restores the poster on Escape and leaves playback stopped', async ({ page }) => {
@@ -118,25 +113,24 @@ test.describe('hero motion on desktop', () => {
     await expect(page.locator('[data-hero-motion-hint]')).toBeHidden()
   })
 
-  test('allows an Enter retry when the browser requires a gesture', async ({ page }) => {
+  test('restores the still when muted autoplay cannot start', async ({ page }) => {
     await setConnection(page)
-    await page.addInitScript(() => {
-      const play = HTMLMediaElement.prototype.play
-      let firstAttempt = true
-      HTMLMediaElement.prototype.play = function () {
-        if (firstAttempt) {
-          firstAttempt = false
-          return Promise.reject(new DOMException('Gesture required', 'NotAllowedError'))
-        }
-        return play.call(this)
-      }
+    await page.clock.install()
+    await page.route((url) => url.pathname === '/', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('<video preload="none" autoplay', '<video preload="none"')
+      await route.fulfill({ response, body })
     })
     await page.goto('/')
     const stage = page.locator('[data-hero-stage]')
-    await expect(stage).toHaveAttribute('data-awaiting-gesture', '')
+    const video = stage.locator('video')
+    await expect(video).toHaveAttribute('src')
+    await page.clock.fastForward(8100)
+    await expect(video).not.toHaveAttribute('src')
+    await expect(stage.locator('picture img')).toBeVisible()
     await expect(stage.getByRole('button')).toHaveCount(0)
-    await stage.press('Enter')
-    await expect(stage.locator('video')).toHaveAttribute('data-presented', '')
+    await expect(stage).not.toHaveAttribute('tabindex')
+    await expect(stage.locator('[data-hero-motion-hint]')).toBeHidden()
   })
 
   test('keeps the poster through a failed video request and a reduced-motion preference', async ({ page }) => {

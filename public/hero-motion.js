@@ -40,32 +40,6 @@ function clearDeadline(current) {
   current.deadline = undefined
 }
 
-function offerGesture() {
-  stage.setAttribute('data-awaiting-gesture', '')
-  stage.setAttribute('aria-describedby', hint.id)
-  stage.tabIndex = 0
-  hint.hidden = false
-}
-
-function clearGesture() {
-  if (!stage.hasAttribute('data-awaiting-gesture')) return
-  stage.removeAttribute('data-awaiting-gesture')
-  stage.removeAttribute('aria-describedby')
-  stage.removeAttribute('tabindex')
-  hint.hidden = true
-}
-
-function play(current) {
-  armDeadline(current)
-  video.play().catch((error) => {
-    if (attempt !== current || current.pausedForVisibility || video.ended) return
-    const needsGesture = error.name === 'NotAllowedError' && !current.fromGesture &&
-      !video.hasAttribute('data-presented')
-    stop()
-    if (needsGesture) offerGesture()
-  })
-}
-
 function present(current) {
   if (attempt !== current) return
   current.frame = undefined
@@ -74,32 +48,24 @@ function present(current) {
   if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(current)
 }
 
-function start(fromGesture = false) {
-  const current = { fromGesture, pausedForVisibility: false }
+function start() {
+  const current = { pausedForVisibility: false }
   attempt = current
   video.muted = true
-  const compact = !desktopPointer.matches || video.clientWidth <= 720 || connection?.effectiveType === '3g'
-  video.src = compact ? video.dataset.compactSrc : video.dataset.wideSrc
   if (typeof video.requestVideoFrameCallback === 'function') {
     current.frame = video.requestVideoFrameCallback(() => present(current))
   }
-  play(current)
-}
-
-function startFromGesture() {
-  if (!stage.hasAttribute('data-awaiting-gesture') || !motionAllowed()) return
-  clearGesture()
-  start(true)
+  armDeadline(current)
+  const compact = !desktopPointer.matches || video.clientWidth <= 720 || connection?.effectiveType === '3g'
+  video.src = compact ? video.dataset.compactSrc : video.dataset.wideSrc
 }
 
 function updatePlayback() {
   if (!motionAllowed()) {
     stop()
-    clearGesture()
     return
   }
   if (attempt) {
-    if (video.ended) return
     if (!visible()) {
       if (!video.hasAttribute('data-presented')) {
         autoStarted = false
@@ -110,8 +76,12 @@ function updatePlayback() {
         video.pause()
       }
     } else if (attempt.pausedForVisibility) {
-      attempt.pausedForVisibility = false
-      play(attempt)
+      const current = attempt
+      current.pausedForVisibility = false
+      armDeadline(current)
+      video.play().catch(() => {
+        if (attempt === current && !current.pausedForVisibility) stop()
+      })
     }
     return
   }
@@ -142,25 +112,14 @@ video.addEventListener('playing', () => {
   if (video.hasAttribute('data-presented')) clearDeadline(attempt)
 })
 video.addEventListener('waiting', () => {
-  if (attempt && !video.paused && !video.ended) armDeadline(attempt)
-})
-video.addEventListener('ended', () => {
-  if (!attempt || !video.ended) return
-  clearDeadline(attempt)
-  hint.hidden = true
+  if (attempt && !video.paused) armDeadline(attempt)
 })
 video.addEventListener('error', () => {
   if (video.error) stop()
 })
-video.addEventListener('click', () => {
-  if (attempt && !video.ended) stop()
-  else startFromGesture()
-})
-stage.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && event.target === stage) startFromGesture()
-})
+video.addEventListener('click', stop)
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && visible() && attempt && !video.ended) stop()
+  if (event.key === 'Escape' && visible()) stop()
 })
 
 poster.addEventListener('load', preparePoster)

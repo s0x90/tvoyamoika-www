@@ -127,12 +127,11 @@ main:focus { outline: none; }
   mask-image: linear-gradient(to right, transparent 3%, #0006 45%, #000 69%);
 }
 
-.hero-media picture { display: block; height: 100%; }
+.hero-media picture { position: relative; z-index: 1; display: block; height: 100%; }
 .hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; }
 .hero-media img, .hero-media video { object-fit: contain; object-position: right center; }
-.hero-media video { position: absolute; inset: 0; opacity: 0; }
-.hero-media video[data-presented] { opacity: 1; }
-.hero-media video[data-presented], [data-awaiting-gesture] .hero-media video { pointer-events: auto; }
+.hero-media video { position: absolute; inset: 0; }
+.hero-media video[data-presented] { z-index: 2; pointer-events: auto; }
 .locations-media img { object-fit: cover; }
 
 .hero-motion-hint {
@@ -146,15 +145,12 @@ main:focus { outline: none; }
   pointer-events: none;
 }
 
-.hero-motion-touch, .hero-motion-gesture { display: none; }
+.hero-motion-touch { display: none; }
 
 @media (hover: none) {
   .hero-motion-keyboard { display: none; }
   .hero-motion-touch { display: inline; }
 }
-
-[data-awaiting-gesture] :is(.hero-motion-keyboard, .hero-motion-touch) { display: none; }
-[data-awaiting-gesture] .hero-motion-gesture { display: inline; }
 
 .hero-copy { padding-block: clamp(3rem, 7.6vw, 7rem); }
 
