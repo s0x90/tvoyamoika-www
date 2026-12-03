@@ -6,6 +6,8 @@
 - `shared/brand.js` owns the palette and identity shared with the public site and admin. `shared/catalog.js` owns the editable catalog fields and ordering limit.
 - SQLite stores locations and wash programs in the persistent Compose `content` volume. The public catalog reads published rows only. Starter programs describe common wash modes. Publish real addresses, hours, and tariffs only when supplied by the operator.
 - The version 3 content migration preserves operator entries with recognized standalone drying titles. A new «Сушка» entry starts as a draft when the catalog has no published programs.
+- Location coordinates are optional latitude, longitude decimal pairs. Published coordinates drive the Yandex Maps iframe and exact per-location links. Keep address search links for rows without coordinates and all individual links when the aggregate widget URL exceeds its budget. The browser-console importer creates drafts with stable keys and leaves existing pins for operator review.
+- Catalog version 4 protects saved pins from older writers. Location updates retain coordinates when the field is omitted and clear them on an explicit blank. Returning to a pre-map image requires a compatible catalog snapshot.
 - The admin uses an in-process session and sign-in limits. Trust forwarded client addresses only from explicitly configured proxy IPs or CIDRs. Keep revision checks on edits, and preserve the per-draft idempotency key across interrupted create requests. Apply schema changes through versioned migrations in `server/content.js`.
 
 ## Hero media
