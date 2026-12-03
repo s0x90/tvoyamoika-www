@@ -275,7 +275,7 @@ test.describe('hero motion on desktop', () => {
     await expect(video).toHaveAttribute('data-presented', '')
   })
 
-  test('autoplays without network estimates and loops back to the opening', async ({ page }) => {
+  test('autoplays once without network estimates and holds the last frame', async ({ page }) => {
     await setConnection(page)
     await page.goto('/')
     const media = page.locator('[data-hero-media]')
@@ -285,13 +285,25 @@ test.describe('hero motion on desktop', () => {
     await expect(video).toHaveAttribute('data-presented', '')
     await expect(video).toHaveAttribute('src', /hero-wide\./)
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
+    const stopButton = page.getByRole('button', { name: 'Остановить видео' })
+    const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
+    await stopButton.focus()
     await video.evaluate((element) => new Promise((resolve) => {
       element.addEventListener('seeked', resolve, { once: true })
       element.currentTime = element.duration - 0.4
     }))
-    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeLessThan(2)
-    await expect(video).toHaveJSProperty('paused', false)
+    await expect(video).toHaveJSProperty('ended', true)
+    await expect(stopButton).toHaveCount(0)
+    await expect(locationsLink).toBeFocused()
+
+    await locationsLink.click()
+    await expect(page).toHaveURL(/#locations$/)
+    await media.scrollIntoViewIfNeeded()
+    await page.keyboard.press('Escape')
+    await expect(video).toHaveJSProperty('ended', true)
+    await expect(video).toHaveJSProperty('paused', true)
     await expect(video).toHaveAttribute('data-presented', '')
+    expect(await video.evaluate((element) => element.duration - element.currentTime)).toBeCloseTo(0)
     await expect(page.getByText('Esc — остановить видео')).toHaveCount(0)
   })
 
