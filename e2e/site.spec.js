@@ -59,6 +59,79 @@ test.describe('public site without JavaScript', () => {
   })
 })
 
+const heroVideoUrl = /\/static\/media\/hero-[^/]+\.mp4$/
+
+async function setFastConnection(page) {
+  await page.addInitScript(() => {
+    const connection = Object.assign(new EventTarget(), {
+      effectiveType: '4g', downlink: 4, rtt: 100, saveData: false,
+    })
+    Object.defineProperty(navigator, 'connection', { value: connection })
+  })
+}
+
+test.describe('hero motion on touch', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('keeps touch traffic still until a visitor requests the compact video', async ({ page }) => {
+    await setFastConnection(page)
+    const requests = []
+    await page.route(heroVideoUrl, (route) => {
+      requests.push(route.request().url())
+      return route.continue()
+    })
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: 'Смотреть видео' })).toBeVisible()
+    await expect(page.locator('[data-hero-video]')).not.toHaveAttribute('src')
+    expect(requests).toEqual([])
+
+    await page.getByRole('button', { name: 'Смотреть видео' }).tap()
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('src', /hero-compact\./)
+    await expect(video).toHaveAttribute('data-presented', '')
+    await page.getByRole('button', { name: 'Остановить видео' }).press('Enter')
+    await expect(video).not.toHaveAttribute('src')
+    await expect(page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' })).toBeInViewport()
+  })
+})
+
+test.describe('hero motion on desktop', () => {
+  test('plays one desktop pass, holds the final frame and restores the poster on request', async ({ page }) => {
+    await setFastConnection(page)
+    await page.goto('/')
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(video).toHaveAttribute('src', /hero-wide\./)
+    await video.evaluate((element) => { element.playbackRate = 4 })
+    await expect(page.getByRole('button', { name: 'Вернуть фото' })).toBeVisible()
+    await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).hover()
+    await page.locator('#locations').scrollIntoViewIfNeeded()
+    await page.locator('[data-hero-stage]').scrollIntoViewIfNeeded()
+    await expect.poll(() => video.evaluate((element) => element.ended)).toBe(true)
+    await expect(video).toHaveAttribute('data-presented', '')
+    await page.getByRole('button', { name: 'Вернуть фото' }).click()
+    await expect(video).not.toHaveAttribute('src')
+  })
+
+  test('keeps the poster through a failed video request and a reduced-motion preference', async ({ page }) => {
+    await setFastConnection(page)
+    await page.route(heroVideoUrl, (route) => route.abort())
+    const failure = page.waitForEvent('requestfailed', { predicate: (request) => heroVideoUrl.test(request.url()) })
+    await page.goto('/')
+    await failure
+    const video = page.locator('[data-hero-video]')
+    await expect(video).not.toHaveAttribute('src')
+    await expect(page.locator('[data-hero-media] img')).toBeVisible()
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.reload()
+    await expect(page.locator('[data-hero-motion-toggle]')).toBeHidden()
+    await expect(video).not.toHaveAttribute('src')
+    await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
+    await expect(page).toHaveURL(/#locations$/)
+  })
+})
+
 test('signs in, persists a draft, publishes it, and signs out', async ({ page, request }) => {
   const assertNoPageErrors = checkPageErrors(page)
   await page.goto('/admin')
