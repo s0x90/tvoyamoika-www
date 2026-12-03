@@ -124,12 +124,12 @@ main:focus { outline: none; }
 
 .hero-media {
   width: 75%;
-  mask-image: linear-gradient(to right, transparent 3%, #000 53%);
+  mask-image: linear-gradient(to right, transparent 3%, #0006 45%, #000 69%);
 }
 
 .hero-media picture { display: block; height: 100%; }
 .hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; }
-.hero-media img, .hero-media video { object-fit: contain; }
+.hero-media img, .hero-media video { object-fit: contain; object-position: right center; }
 .hero-media video { position: absolute; inset: 0; opacity: 0; }
 .hero-media video[data-presented] { opacity: 1; }
 .locations-media img { object-fit: cover; }
@@ -309,6 +309,13 @@ main:focus { outline: none; }
   .steps h3 { line-height: 1.15; }
   .footer-inner { flex-wrap: wrap; padding-block: 1.25rem; }
   .site-footer nav { order: 1; flex-basis: 100%; flex-wrap: wrap; column-gap: 1.25rem; row-gap: 0; }
+}
+
+@media (max-height: 500px) {
+  .hero-stage { min-height: 0; }
+  .hero-copy { padding-block: 1.5rem 1rem; }
+  .hero h1 { font-size: clamp(2rem, 5.2vw, 4rem); }
+  .hero p { margin-block: .85rem 1.15rem; }
 }
 
 @media (max-width: 720px) {
