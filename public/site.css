@@ -187,6 +187,28 @@ main:focus { outline: none; }
 
 .button-primary:hover { background: var(--wash-accent-surface); }
 
+@media (min-width: 20rem) and (min-height: 17.5rem) {
+  .hero { --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space)); }
+  .hero-stage { display: grid; }
+  .hero-media, .hero-actions { grid-area: 1 / 1; }
+
+  .hero-actions {
+    align-self: end;
+    z-index: 4;
+    padding-block: 0 clamp(1rem, 3vw, 2rem);
+    pointer-events: none;
+  }
+
+  .hero-actions .button-primary { pointer-events: auto; }
+
+  .hero-actions .button-primary:focus-visible {
+    outline-color: white;
+    box-shadow: 0 0 0 5px black;
+  }
+
+  .hero-stop:focus-visible::after { inset-block-start: 1rem; }
+}
+
 .section { padding-block: var(--section-space); }
 .section-split { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: clamp(2rem, 6vw, 6.5rem); align-items: start; }
 
