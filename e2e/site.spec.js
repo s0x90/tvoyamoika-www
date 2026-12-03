@@ -83,13 +83,14 @@ test.describe('public site without JavaScript', () => {
   })
 
   for (const { width, height, isMobile, fullBleed, linkBelow } of [
-    { width: 3440, height: 1300, isMobile: false, fullBleed: true, linkBelow: false },
-    { width: 3440, height: 760, isMobile: false, fullBleed: false, linkBelow: false },
+    { width: 2560, height: 1440, isMobile: false, fullBleed: true, linkBelow: false },
+    { width: 3440, height: 1300, isMobile: false, fullBleed: false, linkBelow: false },
+    { width: 3440, height: 760, isMobile: false, fullBleed: false, linkBelow: true },
     { width: 926, height: 320, isMobile: true, fullBleed: false, linkBelow: true },
     { width: 390, height: 844, isMobile: true, fullBleed: true, linkBelow: true },
     { width: 390, height: 260, isMobile: true, fullBleed: false, linkBelow: true },
   ]) {
-    test(`keeps the sign and front plate in the hero frame at ${width} × ${height}`, async ({ browser, baseURL }) => {
+    test(`keeps the sign and car in the hero frame at ${width} × ${height}`, async ({ browser, baseURL }) => {
       const page = await browser.newPage({
         baseURL, javaScriptEnabled: false, viewport: { width, height }, isMobile, hasTouch: isMobile,
       })
@@ -101,11 +102,18 @@ test.describe('public site without JavaScript', () => {
         const visibleFrame = await image.evaluate(async (image) => {
           await image.decode()
           const { x, width, height } = image.getBoundingClientRect()
-          const [, verticalPosition] = getComputedStyle(image).objectPosition.split(' ')
+          const { objectFit, objectPosition } = getComputedStyle(image)
+          const [, verticalPosition] = objectPosition.split(' ')
           const visibleHeight = Math.min(1, height * image.naturalWidth / (width * image.naturalHeight))
           const top = (1 - visibleHeight) * parseFloat(verticalPosition) / 100
-          return { x, width, top, bottom: top + visibleHeight }
+          return { x, width, top, bottom: top + visibleHeight, objectFit, objectPosition }
         })
+
+        const video = media.locator('video')
+        expect(await video.boundingBox()).toEqual(await image.boundingBox())
+        expect(visibleFrame.objectFit).toBe('cover')
+        await expect(video).toHaveCSS('object-fit', visibleFrame.objectFit)
+        await expect(video).toHaveCSS('object-position', visibleFrame.objectPosition)
 
         if (fullBleed) {
           expect(visibleFrame.x).toBe(0)
@@ -114,9 +122,9 @@ test.describe('public site without JavaScript', () => {
           expect(visibleFrame.width).toBeLessThan(width)
           expect(visibleFrame.x + visibleFrame.width / 2).toBeCloseTo(width / 2, 1)
         }
-        // These bounds enclose the opening sign and the blank plate on the 720-line source.
-        expect(visibleFrame.top).toBeLessThanOrEqual(200 / 720)
-        expect(visibleFrame.bottom).toBeGreaterThanOrEqual(550 / 720)
+        // The sign just before the wash and the lowest tire during it bound the crop at 640 × 360.
+        expect(visibleFrame.top).toBeLessThanOrEqual(35 / 360)
+        expect(visibleFrame.bottom).toBeGreaterThanOrEqual(315 / 360)
 
         const link = hero.getByRole('link', { name: 'Найти мойку' })
         if (linkBelow) {

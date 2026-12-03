@@ -6,4 +6,5 @@ test-results/
 .env
 .env.*
 !.env.example
+public/media/hero-master-4k-*fps.*.mp4
 .DS_Store

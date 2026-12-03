@@ -117,7 +117,7 @@ main:focus { outline: none; }
   --hero-viewport-height: 100vh;
   --hero-stop-label-height: 2rem;
   --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space) - var(--hero-stop-label-height) - var(--primary-action-min-height) - 1rem);
-  --hero-frame-ratio: 3.5;
+  --hero-frame-ratio: 2.2;
   --hero-framing-height: 0px;
   --hero-media-height: min(
     56.25vw,
@@ -141,7 +141,7 @@ main:focus { outline: none; }
 .locations-media { position: absolute; z-index: -1; inset: 0 0 0 auto; overflow: hidden; }
 .hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 
-/* Keep the opening sign and the Audi's front plate inside the shared crop. */
+/* Keep the sign and the car's wheels inside the shared crop across the sequence. */
 .hero-media :is(picture, video) {
   position: absolute;
   z-index: 0;
@@ -151,7 +151,7 @@ main:focus { outline: none; }
 }
 
 .hero-media picture { z-index: 1; overflow: hidden; }
-.hero-media :is(img, video) { object-position: center 53%; }
+.hero-media :is(img, video) { object-position: center 45%; }
 .hero-media video[data-presented] { z-index: 2; }
 
 @media (min-width: 64rem) {
@@ -211,7 +211,7 @@ main:focus { outline: none; }
 .button-primary:hover { background: var(--wash-accent-surface); }
 
 /* Overlay the link where it clears the car in both the entrance and reveal. */
-@media (min-width: 64rem) and (min-height: 47rem) {
+@media (min-width: 64rem) and (min-height: 47rem) and (max-aspect-ratio: 3/1) {
   .hero { --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space)); }
   .hero-stage { display: grid; }
   .hero-media, .hero-actions { grid-area: 1 / 1; }
