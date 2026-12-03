@@ -153,9 +153,11 @@ test('restores the form and reuses its create key when a request never reached t
   await page.goto('/admin')
   await signIn(page)
   const title = 'Адрес после повторной отправки'
+  const coordinates = '54.740482, 55.798394'
   let key
   await page.route('**/admin/api/content/locations', async (route) => {
     if (route.request().method() !== 'POST') return route.continue()
+    expect(route.request().postDataJSON().coordinates).toBe(coordinates)
     const requestKey = await route.request().headerValue(idempotencyHeader)
     if (key) {
       expect(requestKey).toBe(key)
@@ -171,12 +173,14 @@ test('restores the form and reuses its create key when a request never reached t
   const save = dialog.getByRole('button', { name: 'Сохранить' })
   await page.getByRole('button', { name: 'Добавить адрес' }).click()
   await fillLocation(dialog, title)
+  await dialog.getByLabel('Координаты').fill(coordinates)
   await save.click()
   await expect(dialog.getByRole('alert').filter({ hasText: 'Не удалось связаться с сервером' })).toBeVisible()
 
   await page.reload()
   await page.getByRole('button', { name: 'Продолжить добавление' }).click()
   await expect(dialog.getByLabel('Название')).toHaveValue(title)
+  await expect(dialog.getByLabel('Координаты')).toHaveValue(coordinates)
   await save.click()
   await expect(page.getByRole('status')).toHaveText('Черновик сохранён.')
   await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1)

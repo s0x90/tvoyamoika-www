@@ -4,13 +4,19 @@ export const maxCatalogPosition = 9999
 
 export const invalidCoordinatesMessage = 'Введите широту и долготу в формате 54.123456, 55.123456.'
 
+function withinCoordinateRange(decimal, limit) {
+  const [whole, fraction = ''] = decimal.split('.')
+  const magnitude = Math.abs(Number(whole))
+  return magnitude < limit || (magnitude === limit && !/[1-9]/.test(fraction))
+}
+
 export function parseCoordinates(value) {
   if (typeof value !== 'string') return null
   const match = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(value.trim())
   if (!match) return null
-  const latitude = Number(match[1])
-  const longitude = Number(match[2])
-  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null
+  const [, latitude, longitude] = match
+  if (!withinCoordinateRange(latitude, 90) || !withinCoordinateRange(longitude, 180)) return null
+  return { latitude: Number(latitude), longitude: Number(longitude) }
 }
 
 export const catalog = {

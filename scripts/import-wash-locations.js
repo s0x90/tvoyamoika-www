@@ -13,14 +13,57 @@
   ]
   const endpoint = '/admin/api/content/locations'
   const headers = { 'X-Tvoyamoika-Admin': '1' }
-  const response = await fetch(endpoint, { headers })
-  if (!response.ok) throw new Error(`Не удалось загрузить адреса (${response.status}).`)
-  const existing = await response.json()
+
+  async function request(message, options = {}) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15000)
+    let response
+    let data
+    try {
+      response = await fetch(endpoint, {
+        headers,
+        redirect: 'error',
+        signal: controller.signal,
+        ...options,
+      })
+      if (response.ok) data = await response.json()
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error(`${message} Сервер не ответил вовремя. Повторите импорт.`, { cause: error })
+      }
+      if (response) throw new Error(`${message} Неожиданный ответ сервера.`, { cause: error })
+      throw new Error(`${message} Проверьте подключение и повторите импорт.`, { cause: error })
+    } finally {
+      clearTimeout(timer)
+    }
+    if (response.status === 401) throw new Error(`${message} Войдите в панель управления и повторите импорт.`)
+    if (!response.ok) throw new Error(`${message} HTTP ${response.status}.`)
+    return { status: response.status, data }
+  }
+
+  const { data: existing } = await request('Не удалось загрузить адреса.')
+  if (!Array.isArray(existing)) throw new Error('Сервер не вернул список адресов.')
+  const normalizeText = (value) => typeof value === 'string'
+    ? value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase()
+    : undefined
+  const pointKey = (value) => typeof value === 'string' ? value.split(',').map(Number).join(',') : undefined
 
   for (const [index, [city, address, coordinates, key]] of locations.entries()) {
-    const samePoint = (row) => row.coordinates?.split(',').map(Number).join(',') === coordinates.replace(' ', '')
-    if (existing.some((row) => row.createKey === key || samePoint(row) || (row.city === city && row.address === address))) {
-      console.info(`${city}: запись уже есть.`)
+    const expectedPoint = pointKey(coordinates)
+    const expectedCity = normalizeText(city)
+    const expectedAddress = normalizeText(address)
+    const match = existing.find((row) => row.createKey === key) ??
+      existing.find((row) => pointKey(row.coordinates) === expectedPoint) ??
+      existing.find((row) => normalizeText(row.city) === expectedCity && normalizeText(row.address) === expectedAddress)
+    const reportExisting = (row) => {
+      if (pointKey(row.coordinates) === expectedPoint) {
+        console.info(`${city}: запись уже есть.`)
+      } else {
+        console.warn(`${city}: проверьте координаты записи «${row.title}» (№${row.id}). Координаты для импорта: ${coordinates}.`)
+      }
+    }
+    if (match) {
+      reportExisting(match)
       continue
     }
     const body = {
@@ -32,12 +75,21 @@
       position: (index + 1) * 10,
       published: false,
     }
-    const saved = await fetch(endpoint, {
+    const { status, data: saved } = await request(`${city}: не удалось подтвердить добавление черновика.`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': key },
       body: JSON.stringify(body),
     })
-    if (!saved.ok) throw new Error(`${city}: не удалось добавить черновик (${saved.status}).`)
+    if (![200, 201].includes(status) || !Number.isSafeInteger(saved?.id)) {
+      throw new Error(`${city}: сервер не подтвердил добавление черновика.`)
+    }
+    if (status === 200) {
+      reportExisting(saved)
+      continue
+    }
+    if (pointKey(saved.coordinates) !== expectedPoint) {
+      throw new Error(`${city}: черновик №${saved.id} создан, но сервер не сохранил координаты. Обновите сайт и проверьте черновик.`)
+    }
     console.info(`${city}: черновик добавлен.`)
   }
   console.info('Обновите страницу, чтобы проверить и опубликовать адреса.')
