@@ -107,35 +107,25 @@ main:focus { outline: none; }
   color: var(--wash-secondary);
 }
 
-.hero-stage {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  align-items: center;
-  min-height: clamp(33rem, 43vw, 43rem);
-}
-
 .hero-media, .locations-media {
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 0 auto;
   overflow: hidden;
   pointer-events: none;
 }
 
 .hero-media {
-  width: 75%;
-  mask-image: linear-gradient(to right, transparent 3%, #0006 45%, #000 69%);
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: min(43rem, 75svh);
 }
 
+.locations-media { position: absolute; z-index: -1; inset: 0 0 0 auto; }
 .hero-media picture { position: relative; z-index: 1; display: block; height: 100%; }
-.hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; }
-.hero-media img, .hero-media video { object-fit: contain; object-position: right center; }
+.hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .hero-media video { position: absolute; inset: 0; }
 .hero-media video[data-presented] { z-index: 2; pointer-events: auto; }
-.locations-media img { object-fit: cover; }
 
-.hero-copy { padding-block: clamp(3rem, 7.6vw, 7rem); }
+.hero-actions { padding-block-start: clamp(1.25rem, 2.5vw, 2rem); }
 
 .button-primary {
   background: var(--wash-brand);
@@ -274,17 +264,9 @@ main:focus { outline: none; }
 
 @media (max-width: 860px) {
   .header-inner, .footer-inner { gap: .75rem 1.25rem; }
-  .hero-stage { display: flex; flex-direction: column-reverse; align-items: stretch; min-height: 0; }
-  .hero-media { position: relative; width: 100%; aspect-ratio: 16 / 9; mask-image: linear-gradient(to bottom, transparent, #000 27%); }
-  .hero-copy { padding-block: clamp(2.2rem, 8vw, 4rem) 0; margin-bottom: -1.5rem; }
   .steps h3 { line-height: 1.15; }
   .footer-inner { flex-wrap: wrap; padding-block: 1.25rem; }
   .site-footer nav { order: 1; flex-basis: 100%; flex-wrap: wrap; column-gap: 1.25rem; row-gap: 0; }
-}
-
-@media (max-height: 500px) {
-  .hero-stage { min-height: 0; }
-  .hero-copy { padding-block: 1.5rem 1rem; }
 }
 
 @media (max-width: 720px) {
