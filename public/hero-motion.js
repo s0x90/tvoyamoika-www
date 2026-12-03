@@ -1,6 +1,8 @@
 const stage = document.querySelector('[data-hero-stage]')
 const poster = stage.querySelector('picture img')
 const video = stage.querySelector('[data-hero-video]')
+const stopButton = stage.querySelector('[data-hero-stop]')
+const locationsLink = stage.querySelector('[data-hero-locations]')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
@@ -8,22 +10,34 @@ const nativeAutoplayDelay = 500
 const playbackDeadline = 8000
 
 let inView = false
+let hasMediaArea = false
 let paintedPoster
 let autoStarted = false
 let attempt
 
 const motionAllowed = () => !reducedMotion.matches && !connection?.saveData &&
   !['2g', 'slow-2g'].includes(connection?.effectiveType)
-const visible = () => inView && !document.hidden
+const visible = () => inView && hasMediaArea && !document.hidden
+// A completed image request with no intrinsic width has failed.
+const posterReady = () => poster.complete &&
+  (!poster.naturalWidth || (paintedPoster && paintedPoster === poster.currentSrc))
 
-function stop() {
+function updateStopButton() {
+  const hidden = !hasMediaArea || !video.hasAttribute('data-presented')
+  if (hidden && document.activeElement === stopButton) locationsLink.focus({ preventScroll: true })
+  stopButton.hidden = hidden
+}
+
+function stop({ interrupted = false } = {}) {
   if (!attempt) return
+  if (interrupted && !video.hasAttribute('data-presented')) autoStarted = false
   const { deadline, autoplayRetry } = attempt
   attempt = undefined
   clearTimeout(deadline)
   clearTimeout(autoplayRetry)
   video.pause()
   video.removeAttribute('data-presented')
+  updateStopButton()
   video.removeAttribute('src')
   video.load()
 }
@@ -60,14 +74,13 @@ function start() {
 
 function updatePlayback() {
   if (!motionAllowed()) {
-    stop()
+    stop({ interrupted: true })
     return
   }
   if (attempt) {
     if (!visible()) {
       if (!video.hasAttribute('data-presented')) {
-        autoStarted = false
-        stop()
+        stop({ interrupted: true })
       } else {
         attempt.pausedForVisibility = true
         clearDeadline(attempt)
@@ -79,7 +92,7 @@ function updatePlayback() {
     }
     return
   }
-  if (!autoStarted && paintedPoster && paintedPoster === poster.currentSrc && poster.complete && visible()) {
+  if (!autoStarted && posterReady() && visible()) {
     autoStarted = true
     start()
   }
@@ -109,6 +122,7 @@ video.addEventListener('timeupdate', () => {
   if (!attempt || !visible() || video.paused || video.currentTime === 0 ||
       video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.hasAttribute('data-presented')) return
   video.setAttribute('data-presented', '')
+  updateStopButton()
   if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(attempt)
 })
 video.addEventListener('waiting', () => {
@@ -117,18 +131,25 @@ video.addEventListener('waiting', () => {
 video.addEventListener('error', () => {
   if (video.error) stop()
 })
-video.addEventListener('click', stop)
+stopButton.addEventListener('click', () => stop())
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && visible()) stop()
 })
 
 poster.addEventListener('load', preparePoster)
+poster.addEventListener('error', updatePlayback)
 if (poster.complete) preparePoster()
 document.addEventListener('visibilitychange', updatePlayback)
 reducedMotion.addEventListener('change', updatePlayback)
 connection?.addEventListener('change', updatePlayback)
 new IntersectionObserver(([entry]) => {
   inView = entry.isIntersecting
+  updatePlayback()
+}).observe(video)
+new ResizeObserver(([entry]) => {
+  const { width, height } = entry.contentRect
+  hasMediaArea = width > 0 && height > 0
+  updateStopButton()
   updatePlayback()
 }).observe(video)
 updatePlayback()

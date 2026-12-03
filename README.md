@@ -153,8 +153,8 @@ The Node coverage check counts server, shared, and admin helper JavaScript and f
 
 ## Homepage hero video
 
-The homepage serves responsive WebP stills from the opening video frame. The heading and «Найти мойку» are available in HTML. The silent video starts automatically once the poster paints and the hero is in view. Touch devices use the compact clip. Reduced motion, Save-Data, and a reported 2G connection keep the still in place.
+The homepage serves responsive WebP stills from the opening video frame. The heading and «Найти мойку» are available in HTML. The silent video starts automatically when the hero is in view and the poster has painted or its request has failed. Touch devices use the compact clip. Reduced motion, Save-Data, and a reported 2G connection keep the still in place. If one of these conditions interrupts startup before the clip is visible, playback can start when the condition clears.
 
-Playback loops while the hero is in view. Press Escape or tap the video during playback to restore the still. If the browser blocks autoplay, the still stays visible. Keep the high-resolution master outside the deployed assets. When replacing the clip, regenerate the posters from its first frame and update the content-hashed filenames in the homepage template.
+Playback loops while the hero is in view. During playback, tap or click the video, tab to «Остановить видео» and press Enter or Space, or press Escape to restore the still. If the browser blocks autoplay, the still stays visible. Keep the high-resolution master outside the deployed assets. When replacing the clip, regenerate the posters from its first frame and update the content-hashed filenames in the homepage template.
 
 The implementation plan and reference review are in [plans/self-service-car-wash.md](plans/self-service-car-wash.md).
