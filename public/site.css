@@ -121,16 +121,14 @@ main:focus { outline: none; }
 .hero-media {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  max-height: min(43rem, 75svh, max(0px, var(--hero-media-space)));
+  height: min(56.25vw, 43rem, 75svh, max(0px, var(--hero-media-space)));
 }
 
 .locations-media { position: absolute; z-index: -1; inset: 0 0 0 auto; overflow: hidden; }
-.hero-media picture { position: relative; z-index: 1; display: block; height: 100%; overflow: hidden; }
+.hero-media :is(picture, video) { position: absolute; inset: 0; z-index: 0; }
+.hero-media picture { z-index: 1; overflow: hidden; }
 .hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; object-fit: cover; }
-.hero-media video { position: absolute; inset: 0; }
-/* Present the native poster while Safari decides whether the video can autoplay. */
-.hero-media video[src] { z-index: 2; }
+.hero-media video[data-presented] { z-index: 2; }
 
 .hero-stop {
   position: absolute;

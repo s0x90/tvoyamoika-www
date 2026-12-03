@@ -6,7 +6,6 @@ const locationsLink = stage.querySelector('[data-hero-locations]')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
-const nativeAutoplayDelay = 500
 const playbackDeadline = 8000
 
 let inView = false
@@ -31,15 +30,13 @@ function updateStopButton() {
 function stop({ interrupted = false } = {}) {
   if (!attempt) return
   if (interrupted && !video.hasAttribute('data-presented')) autoStarted = false
-  const { deadline, autoplayRetry } = attempt
+  const { deadline } = attempt
   attempt = undefined
   clearTimeout(deadline)
-  clearTimeout(autoplayRetry)
   video.pause()
   video.removeAttribute('data-presented')
   updateStopButton()
   video.removeAttribute('src')
-  video.removeAttribute('poster')
   video.load()
 }
 
@@ -56,8 +53,8 @@ function clearDeadline(current) {
 
 function requestPlayback(current) {
   armDeadline(current)
-  video.play().catch(() => {
-    // The media error event or playback deadline handles a failed start.
+  video.play().catch((error) => {
+    if (attempt === current && !current.pausedForVisibility && error.name === 'NotAllowedError') stop()
   })
 }
 
@@ -65,7 +62,6 @@ function start() {
   const current = { pausedForVisibility: false }
   attempt = current
   video.muted = true
-  if (poster.naturalWidth) video.poster = poster.currentSrc
   const compact = !desktopPointer.matches || video.clientWidth <= 720 || connection?.effectiveType === '3g'
   armDeadline(current)
   video.src = compact ? video.dataset.compactSrc : video.dataset.wideSrc
@@ -113,13 +109,7 @@ async function preparePoster() {
 }
 
 video.addEventListener('loadedmetadata', () => {
-  const current = attempt
-  if (!current) return
-  current.autoplayRetry = setTimeout(() => {
-    if (attempt === current && visible() && video.paused && !video.hasAttribute('data-presented')) {
-      requestPlayback(current)
-    }
-  }, nativeAutoplayDelay)
+  if (attempt && visible() && motionAllowed()) requestPlayback(attempt)
 })
 video.addEventListener('playing', () => {
   if (attempt && video.hasAttribute('data-presented')) clearDeadline(attempt)
@@ -128,7 +118,6 @@ video.addEventListener('timeupdate', () => {
   if (!attempt || !visible() || video.paused || video.currentTime === 0 ||
       video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.hasAttribute('data-presented')) return
   video.setAttribute('data-presented', '')
-  clearTimeout(attempt.autoplayRetry)
   updateStopButton()
   if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(attempt)
 })

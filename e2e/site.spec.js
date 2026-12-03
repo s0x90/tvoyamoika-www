@@ -108,14 +108,6 @@ async function setConnection(page, settings = null) {
   }, settings)
 }
 
-async function disableNativeAutoplay(page) {
-  await page.route((url) => url.pathname === '/', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace('<video preload="metadata" autoplay', '<video preload="metadata"')
-    await route.fulfill({ response, body })
-  })
-}
-
 test.describe('hero motion on touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
@@ -376,10 +368,9 @@ test.describe('hero motion on desktop', () => {
     await locationsLink.click({ trial: true, position: { x: locationsBox.width - 30, y: 5 } })
   })
 
-  test('requests playback when the native autoplay attribute does not start the video', async ({ page }) => {
+  test('requests playback automatically once the video metadata arrives', async ({ page }) => {
     await setConnection(page)
     await page.clock.install()
-    await disableNativeAutoplay(page)
     await page.addInitScript(() => {
       const play = HTMLMediaElement.prototype.play
       HTMLMediaElement.prototype.play = function () {
@@ -399,6 +390,7 @@ test.describe('hero motion on desktop', () => {
     try {
       await page.goto('/', { waitUntil: 'domcontentloaded' })
       await expect(video).toHaveAttribute('src')
+      await expect(video).not.toHaveAttribute('autoplay')
       await page.clock.fastForward(700)
       await expect(video).not.toHaveAttribute('data-played-before-metadata')
     } finally {
@@ -408,31 +400,36 @@ test.describe('hero motion on desktop', () => {
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
   })
 
-  test('restores the still when muted autoplay cannot start', async ({ page }) => {
+  test('keeps the poster inside the hero and the location link visible during autoplay denial', async ({ page }) => {
+    await page.setViewportSize({ width: 1512, height: 859 })
     await setConnection(page)
-    await page.clock.install()
-    await disableNativeAutoplay(page)
     await page.addInitScript(() => {
-      HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'))
+      HTMLMediaElement.prototype.play = () => new Promise((resolve, reject) => {
+        window.rejectHeroPlayback = () => reject(new DOMException('Autoplay blocked', 'NotAllowedError'))
+      })
     })
     await page.goto('/')
     const stage = page.locator('[data-hero-stage]')
+    const media = stage.locator('[data-hero-media]')
     const video = stage.locator('video')
     const picture = stage.locator('picture')
+    const image = picture.locator('img')
+    const locationsLink = stage.getByRole('link', { name: 'Найти мойку' })
     await expect(video).toHaveAttribute('src')
-    await expect.poll(() => video.evaluate((element) => element.readyState)).toBeGreaterThanOrEqual(1)
-    const posterSource = await picture.locator('img').evaluate((image) => image.currentSrc)
-    await expect(video).toHaveAttribute('poster', posterSource)
-    const pictureLayer = Number(await picture.evaluate((element) => getComputedStyle(element).zIndex))
-    const videoLayer = Number(await video.evaluate((element) => getComputedStyle(element).zIndex))
-    expect(videoLayer).toBeGreaterThan(pictureLayer)
+    await expect.poll(() => page.evaluate(() => typeof window.rejectHeroPlayback)).toBe('function')
+    expect(await image.boundingBox()).toEqual(await media.boundingBox())
+    expect(await video.boundingBox()).toEqual(await media.boundingBox())
+    await expect(picture).toHaveCSS('z-index', '1')
+    await expect(video).toHaveCSS('z-index', '0')
+    await expect(locationsLink).toBeInViewport({ ratio: 1 })
     await expect(video).not.toHaveAttribute('data-presented')
-    await page.clock.fastForward(8100)
+    await page.evaluate(() => window.rejectHeroPlayback())
     await expect(video).not.toHaveAttribute('src')
-    await expect(video).not.toHaveAttribute('poster')
-    await expect(picture.locator('img')).toBeVisible()
+    await expect(image).toBeVisible()
     await expect(stage.getByRole('button')).toHaveCount(0)
     await expect(stage).not.toHaveAttribute('tabindex')
+    await locationsLink.click()
+    await expect(page).toHaveURL(/#locations$/)
   })
 
   test('keeps the poster through a failed video request and a reduced-motion preference', async ({ page }) => {
