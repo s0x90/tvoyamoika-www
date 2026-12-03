@@ -146,6 +146,14 @@ test.describe('hero motion on desktop', () => {
   }
   const clipUrl = /\/hero-(wide|compact)\.[^/]+\.mp4$/
 
+  async function letClipEnd(video) {
+    await video.evaluate((element) => new Promise((resolve) => {
+      element.addEventListener('ended', resolve, { once: true })
+      element.currentTime = element.duration - 0.4
+    }))
+    await expect(video).toHaveJSProperty('ended', true)
+  }
+
   test('waits for collapsed hero media to expand before playing', async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 140 })
     await setConnection(page)
@@ -195,14 +203,15 @@ test.describe('hero motion on desktop', () => {
     ['Save-Data', 'saveData', true, false],
     ['2G', 'effectiveType', '2g', '4g'],
   ]) {
+    const changePolicy = (page, value) => setting === 'reducedMotion'
+      ? page.emulateMedia({ reducedMotion: value })
+      : page.evaluate(({ setting, value }) => {
+        navigator.connection[setting] = value
+        navigator.connection.dispatchEvent(new Event('change'))
+      }, { setting, value })
+
     test(`retries an unpresented clip after ${label} is disabled`, async ({ page }) => {
       await setConnection(page, { effectiveType: '4g', saveData: false })
-      const changePolicy = (value) => setting === 'reducedMotion'
-        ? page.emulateMedia({ reducedMotion: value })
-        : page.evaluate(({ setting, value }) => {
-          navigator.connection[setting] = value
-          navigator.connection.dispatchEvent(new Event('change'))
-        }, { setting, value })
 
       const releaseClip = Promise.withResolvers()
       const clipRequested = Promise.withResolvers()
@@ -219,15 +228,36 @@ test.describe('hero motion on desktop', () => {
         await clipRequested.promise
         await expect(video).toHaveAttribute('src')
         await expect(video).not.toHaveAttribute('data-presented')
-        await changePolicy(blocked)
+        await changePolicy(page, blocked)
         await expect(video).not.toHaveAttribute('src')
       } finally {
         releaseClip.resolve()
       }
 
-      await changePolicy(allowed)
+      await changePolicy(page, allowed)
       await expect(video).toHaveAttribute('data-presented', '')
       await expect(page.getByRole('button', { name: 'Остановить видео' })).toBeVisible()
+    })
+
+    test(`retains the last frame when ${label} blocks motion after completion`, async ({ page }) => {
+      await setConnection(page, { effectiveType: '4g', saveData: false })
+      await page.goto('/')
+      const video = page.locator('[data-hero-video]')
+      await expect(video).toHaveAttribute('data-presented', '')
+      await letClipEnd(video)
+
+      const policyChanged = page.evaluate((setting) => {
+        const source = setting === 'reducedMotion'
+          ? matchMedia('(prefers-reduced-motion: reduce)')
+          : navigator.connection
+        window.policyChanged = new Promise((resolve) => source.addEventListener('change', resolve, { once: true }))
+      }, setting)
+      await policyChanged
+      await changePolicy(page, blocked)
+      await page.evaluate(() => window.policyChanged.then(() => undefined))
+      await expect(video).toHaveJSProperty('ended', true)
+      await expect(video).toHaveAttribute('src', clipUrl)
+      await expect(video).toHaveAttribute('data-presented', '')
     })
   }
 
@@ -288,11 +318,7 @@ test.describe('hero motion on desktop', () => {
     const stopButton = page.getByRole('button', { name: 'Остановить видео' })
     const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
     await stopButton.focus()
-    await video.evaluate((element) => new Promise((resolve) => {
-      element.addEventListener('seeked', resolve, { once: true })
-      element.currentTime = element.duration - 0.4
-    }))
-    await expect(video).toHaveJSProperty('ended', true)
+    await letClipEnd(video)
     await expect(stopButton).toHaveCount(0)
     await expect(locationsLink).toBeFocused()
 
@@ -305,6 +331,39 @@ test.describe('hero motion on desktop', () => {
     await expect(video).toHaveAttribute('data-presented', '')
     expect(await video.evaluate((element) => element.duration - element.currentTime)).toBeCloseTo(0)
     await expect(page.getByText('Esc — остановить видео')).toHaveCount(0)
+  })
+
+  test('holds the last frame when the startup deadline runs before the ended listener', async ({ page }) => {
+    await setConnection(page)
+    await page.addInitScript(() => {
+      const setTimeout = window.setTimeout
+      let runDeadline
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay === 8000) runDeadline = () => callback(...args)
+        return setTimeout(callback, delay, ...args)
+      }
+      // Simulate delayed presentation notifications while the real clip advances.
+      document.addEventListener('timeupdate', (event) => {
+        if (event.target.matches('[data-hero-video]')) event.stopPropagation()
+      }, true)
+      document.addEventListener('ended', (event) => {
+        if (!event.target.matches('[data-hero-video]')) return
+        // Run the queued deadline after the media clock ends, before the app handles the event.
+        if (event.target.ended && runDeadline) {
+          event.target.setAttribute('data-deadline-ran', '')
+          runDeadline()
+        }
+      }, true)
+    })
+    await page.goto('/')
+    const video = page.locator('[data-hero-video]')
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
+    await expect(video).not.toHaveAttribute('data-presented')
+    await letClipEnd(video)
+    await expect(video).toHaveAttribute('data-deadline-ran', '')
+    await expect(video).toHaveAttribute('src', clipUrl)
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(page.getByRole('button', { name: 'Остановить видео' })).toHaveCount(0)
   })
 
   test('pauses when the hero video reaches the viewport edge and resumes when visible', async ({ page }) => {

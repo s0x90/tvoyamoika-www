@@ -30,7 +30,7 @@ function updateStopButton() {
 }
 
 function stop({ interrupted = false } = {}) {
-  if (!attempt) return
+  if (!attempt || video.ended) return
   if (interrupted && !video.hasAttribute('data-presented')) autoStarted = false
   const { deadline } = attempt
   attempt = undefined
@@ -128,7 +128,10 @@ video.addEventListener('waiting', () => {
   if (attempt && !video.paused) armDeadline(attempt)
 })
 video.addEventListener('ended', () => {
-  if (attempt) clearDeadline(attempt)
+  if (attempt) {
+    clearDeadline(attempt)
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) video.setAttribute('data-presented', '')
+  }
   updateStopButton()
 })
 video.addEventListener('error', () => {
