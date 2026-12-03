@@ -95,7 +95,14 @@ export function makeApp({
     res.json({ status: 'ok' })
   })
   app.get('/brand.css', (_req, res) => res.type('css').send(paletteCSS))
-  app.use('/static', express.static(path('../public/'), { maxAge: '1h' }))
+  app.use('/static', express.static(path('../public/'), {
+    maxAge: '1h',
+    setHeaders(res, filename) {
+      if (/\/media\/hero-[\w-]+\.[a-f0-9]{12}\.(webp|mp4)$/.test(filename)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+      }
+    },
+  }))
   app.use('/admin', (_req, res, next) => {
     res.set('Content-Security-Policy', basePolicy + "; style-src 'self' 'unsafe-inline'")
     next()

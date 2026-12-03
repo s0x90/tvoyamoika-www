@@ -63,6 +63,14 @@ test('serves the public homepage, shared palette, static assets, and HTML 404', 
   assert.match(favicon.headers.get('cache-control'), /max-age=3600/)
   await favicon.arrayBuffer()
 
+  const [videoPath] = html.match(/\/static\/media\/hero-compact\.[a-f0-9]{12}\.mp4/)
+  const clip = await request(videoPath, { headers: { Range: 'bytes=0-63' } })
+  assert.equal(clip.status, 206)
+  assert.equal(clip.headers.get('content-type'), 'video/mp4')
+  assert.equal(clip.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+  assert.match(clip.headers.get('content-range'), /^bytes 0-63\/\d+$/)
+  assert.equal((await clip.arrayBuffer()).byteLength, 64)
+
   const missing = await request('/missing-page')
   assert.equal(missing.status, 404)
   assert.match(await missing.text(), /<h1>Страница не найдена<\/h1>/)

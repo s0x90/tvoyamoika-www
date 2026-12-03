@@ -36,19 +36,37 @@ async function fillLocation(dialog, title) {
   await dialog.getByLabel('Часы работы').fill(location.hours)
 }
 
+async function expectLinkOverMedia(link, media) {
+  await expect(link).toBeInViewport({ ratio: 1 })
+  const mediaBox = await media.boundingBox()
+  const linkBox = await link.boundingBox()
+  expect(linkBox.x).toBeGreaterThanOrEqual(mediaBox.x)
+  expect(linkBox.y).toBeGreaterThanOrEqual(mediaBox.y)
+  expect(linkBox.x + linkBox.width).toBeLessThanOrEqual(mediaBox.x + mediaBox.width)
+  expect(linkBox.y + linkBox.height).toBeLessThanOrEqual(mediaBox.y + mediaBox.height)
+}
+
 test.describe('public site without JavaScript', () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
   test('renders the homepage, jumps to locations and expands the FAQ', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Твоя Мойка/)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Мойка\s*самообслуживания/)
-    const heroImage = page.locator('[data-hero-media] img')
+    const hero = page.locator('[data-hero-stage]')
+    await expect(page.getByRole('region', { name: 'Твоя Мойка' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(hero.getByRole('heading', { level: 1, name: 'Твоя Мойка' })).toHaveCount(1)
+    await expect(hero.getByText('Выберите программу и помойте автомобиль в своём темпе.')).toHaveCount(0)
+    const heroMedia = hero.locator('[data-hero-media]')
+    await expect(heroMedia.getByRole('button')).toHaveCount(0)
+    await expect(heroMedia).toHaveCSS('mask-image', 'none')
+    const heroImage = heroMedia.locator('img')
     await expect(heroImage).toBeVisible()
     await expect.poll(() => heroImage.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0)
     await expect(page.getByRole('heading', { name: 'Активная пена' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Сушка' })).toBeVisible()
-    await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
+    const locationsLink = hero.getByRole('link', { name: 'Найти мойку' })
+    await expectLinkOverMedia(locationsLink, heroMedia)
+    await locationsLink.click()
     await expect(page).toHaveURL(/#locations$/)
     await expect(page.getByRole('heading', { name: 'Найти мойку' })).toBeInViewport()
 
@@ -56,6 +74,420 @@ test.describe('public site without JavaScript', () => {
     await expect(answer).toBeHidden()
     await page.getByText('Как работает мойка самообслуживания?', { exact: true }).click()
     await expect(answer).toBeVisible()
+  })
+
+  test('keeps the hero location link over the media in short viewports', async ({ browser, baseURL }) => {
+    const viewports = [
+      { width: 1024, height: 420, isMobile: false },
+      { width: 844, height: 390, isMobile: true },
+      { width: 740, height: 360, isMobile: true },
+      { width: 667, height: 375, isMobile: true },
+      { width: 667, height: 280, isMobile: true },
+    ]
+
+    for (const { width, height, isMobile } of viewports) {
+      await test.step(`${width} × ${height}`, async () => {
+        const page = await browser.newPage({
+          baseURL, javaScriptEnabled: false, viewport: { width, height }, isMobile, hasTouch: isMobile,
+        })
+        try {
+          await page.goto('/')
+          const hero = page.locator('[data-hero-stage]')
+          const media = hero.locator('[data-hero-media]')
+          const link = hero.getByRole('link', { name: 'Найти мойку' })
+          await expectLinkOverMedia(link, media)
+          const mediaBox = await media.boundingBox()
+          expect(mediaBox.x).toBe(0)
+          expect(mediaBox.width).toBe(width)
+        } finally {
+          await page.close()
+        }
+      })
+    }
+  })
+})
+
+async function setConnection(page, settings = null) {
+  await page.addInitScript((settings) => {
+    const connection = settings ? Object.assign(new EventTarget(), settings) : undefined
+    Object.defineProperty(navigator, 'connection', { value: connection })
+  }, settings)
+}
+
+test.describe('hero motion on touch', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('autoplays the compact clip and keeps the stop and location actions tappable', async ({ page }) => {
+    await setConnection(page, { effectiveType: '4g', downlink: 1.6, rtt: 180 })
+    await page.goto('/')
+    const stage = page.locator('[data-hero-stage]')
+    const video = stage.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('src', /hero-compact\./)
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
+    const stopButton = stage.getByRole('button', { name: 'Остановить видео' })
+    const locationsLink = stage.getByRole('link', { name: 'Найти мойку' })
+    expect(await stopButton.boundingBox()).toEqual(await video.boundingBox())
+    await expectLinkOverMedia(locationsLink, video)
+    await locationsLink.tap({ trial: true })
+    await stopButton.tap()
+    await expect(video).not.toHaveAttribute('src')
+    await expect(stopButton).toHaveCount(0)
+    await locationsLink.tap()
+    await expect(page).toHaveURL(/#locations$/)
+  })
+})
+
+test.describe('hero motion on desktop', () => {
+  async function focusStopWithKeyboard(page, browserName, locationsLink) {
+    await locationsLink.focus()
+    // WebKit's default Mac key mode uses Option to tab through clickable items.
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab')
+  }
+  const clipUrl = /\/hero-(wide|compact)\.[^/]+\.mp4$/
+
+  test('waits for collapsed hero media to expand before playing', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 140 })
+    await setConnection(page)
+    await page.goto('/')
+
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveCSS('height', '0px')
+    await page.locator('[data-hero-media] img').evaluate(async (image) => {
+      await image.decode()
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    })
+    await expect(video).not.toHaveAttribute('src')
+
+    await page.setViewportSize({ width: 1000, height: 700 })
+    await expect(video).toHaveAttribute('data-presented', '')
+  })
+
+  test('moves focus out of collapsed media and restores its stop action on expansion', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 })
+    await setConnection(page)
+    await page.goto('/')
+
+    const video = page.locator('[data-hero-video]')
+    const stopButton = page.getByRole('button', { name: 'Остановить видео' })
+    const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
+    await expect(stopButton).toBeVisible()
+    await stopButton.focus()
+    await expect(stopButton).toBeFocused()
+
+    await page.setViewportSize({ width: 1000, height: 140 })
+    await expect(stopButton).toHaveCount(0)
+    await expect(locationsLink).toBeFocused()
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(video).toHaveJSProperty('paused', true)
+    const pausedAt = await video.evaluate((element) => element.currentTime)
+    expect(pausedAt).toBeGreaterThan(0)
+
+    await page.setViewportSize({ width: 1000, height: 700 })
+    await expect(stopButton).toBeVisible()
+    await expect(locationsLink).toBeFocused()
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(pausedAt)
+  })
+
+  for (const [label, setting, blocked, allowed] of [
+    ['reduced motion', 'reducedMotion', 'reduce', 'no-preference'],
+    ['Save-Data', 'saveData', true, false],
+    ['2G', 'effectiveType', '2g', '4g'],
+  ]) {
+    test(`retries an unpresented clip after ${label} is disabled`, async ({ page }) => {
+      await setConnection(page, { effectiveType: '4g', saveData: false })
+      const changePolicy = (value) => setting === 'reducedMotion'
+        ? page.emulateMedia({ reducedMotion: value })
+        : page.evaluate(({ setting, value }) => {
+          navigator.connection[setting] = value
+          navigator.connection.dispatchEvent(new Event('change'))
+        }, { setting, value })
+
+      const releaseClip = Promise.withResolvers()
+      const clipRequested = Promise.withResolvers()
+      // Only delay the initial request. The retried clip uses the real local asset.
+      await page.route(clipUrl, async (route) => {
+        clipRequested.resolve()
+        await releaseClip.promise
+        await route.abort()
+      }, { times: 1 })
+
+      const video = page.locator('[data-hero-video]')
+      try {
+        await page.goto('/', { waitUntil: 'domcontentloaded' })
+        await clipRequested.promise
+        await expect(video).toHaveAttribute('src')
+        await expect(video).not.toHaveAttribute('data-presented')
+        await changePolicy(blocked)
+        await expect(video).not.toHaveAttribute('src')
+      } finally {
+        releaseClip.resolve()
+      }
+
+      await changePolicy(allowed)
+      await expect(video).toHaveAttribute('data-presented', '')
+      await expect(page.getByRole('button', { name: 'Остановить видео' })).toBeVisible()
+    })
+  }
+
+  test('waits for the poster request to fail before playing the clip', async ({ page }) => {
+    await setConnection(page)
+    let clipRequests = 0
+    page.on('request', (request) => {
+      if (clipUrl.test(request.url())) clipRequests += 1
+    })
+    const releasePoster = Promise.withResolvers()
+    const posterRequested = Promise.withResolvers()
+    await page.route(/\/hero-\d+\.[^/]+\.webp$/, async (route) => {
+      posterRequested.resolve()
+      await releasePoster.promise
+      await route.fulfill({ status: 404 })
+    })
+
+    const video = page.locator('[data-hero-video]')
+    const poster = page.locator('[data-hero-media] img')
+    try {
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+      await posterRequested.promise
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await expect(poster).toHaveJSProperty('complete', false)
+      await expect(video).not.toHaveAttribute('src')
+      expect(clipRequests).toBe(0)
+    } finally {
+      releasePoster.resolve()
+    }
+
+    await expect(poster).toHaveJSProperty('complete', true)
+    await expect(poster).toHaveJSProperty('naturalWidth', 0)
+    await expect(video).toHaveAttribute('data-presented', '')
+  })
+
+  test('autoplays when the poster loads but explicit decoding fails', async ({ page }) => {
+    await setConnection(page)
+    await page.addInitScript(() => {
+      HTMLImageElement.prototype.decode = () => Promise.reject(new DOMException('Decode interrupted', 'EncodingError'))
+    })
+    await page.goto('/')
+    const poster = page.locator('[data-hero-media] img')
+    await expect.poll(() => poster.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0)
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+  })
+
+  test('autoplays without network estimates and loops back to the opening', async ({ page }) => {
+    await setConnection(page)
+    await page.goto('/')
+    const media = page.locator('[data-hero-media]')
+    await expect(media).toHaveCSS('mask-image', 'none')
+    await expect(media).toHaveCSS('width', `${page.viewportSize().width}px`)
+    const video = media.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(video).toHaveAttribute('src', /hero-wide\./)
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
+    await video.evaluate((element) => new Promise((resolve) => {
+      element.addEventListener('seeked', resolve, { once: true })
+      element.currentTime = element.duration - 0.4
+    }))
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeLessThan(2)
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(page.getByText('Esc — остановить видео')).toHaveCount(0)
+  })
+
+  test('pauses when the hero video reaches the viewport edge and resumes when visible', async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 700 })
+    await setConnection(page)
+    await page.goto('/')
+
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(video).toHaveJSProperty('paused', false)
+
+    await video.evaluate((element) => window.scrollTo(0, window.scrollY + element.getBoundingClientRect().bottom))
+    await expect.poll(() => video.evaluate((element) => element.getBoundingClientRect().bottom)).toBe(0)
+    await expect(video).toHaveJSProperty('paused', true)
+    const pausedAt = await video.evaluate((element) => element.currentTime)
+    expect(pausedAt).toBeGreaterThan(0)
+
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(pausedAt)
+  })
+
+  test('restores the poster on Escape and leaves playback stopped', async ({ page }) => {
+    await setConnection(page)
+    await page.goto('/')
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+    await page.keyboard.press('Escape')
+    await page.locator('#locations').scrollIntoViewIfNeeded()
+    await page.locator('[data-hero-stage]').scrollIntoViewIfNeeded()
+    await expect(video).not.toHaveAttribute('src')
+  })
+
+  for (const key of ['Enter', 'Space']) {
+    test(`stops playback on ${key} and moves focus to the locations link`, async ({ page, browserName }) => {
+      await setConnection(page)
+      await page.goto('/')
+      const video = page.locator('[data-hero-video]')
+      await expect(video).toHaveAttribute('data-presented', '')
+      const stopButton = page.getByRole('button', { name: 'Остановить видео' })
+      const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
+      const readVisibleLabel = () => stopButton.evaluate((button) => getComputedStyle(button, '::after').content)
+      expect(await readVisibleLabel()).toBe('none')
+      await focusStopWithKeyboard(page, browserName, locationsLink)
+      await expect(stopButton).toBeFocused()
+      await expect(stopButton).toHaveCSS('outline-style', 'solid')
+      expect(await readVisibleLabel()).toBe('"Остановить видео"')
+      await page.keyboard.press(key)
+      await expect(video).not.toHaveAttribute('src')
+      await expect(stopButton).toHaveCount(0)
+      await expect(locationsLink).toBeFocused()
+    })
+  }
+
+  for (const viewport of [{ width: 1000, height: 190 }, { width: 390, height: 214 }]) {
+    test(`keeps the keyboard stop label in its gap at ${viewport.width} × ${viewport.height}`, async ({ page, browserName }) => {
+      await page.setViewportSize(viewport)
+      await setConnection(page)
+      await page.goto('/')
+      await expect(page.locator('[data-hero-video]')).toHaveAttribute('data-presented', '')
+      const stopButton = page.getByRole('button', { name: 'Остановить видео' })
+      const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
+      const labelContent = () => stopButton.evaluate((button) => getComputedStyle(button, '::after').content)
+      expect(await labelContent()).toBe('none')
+      await focusStopWithKeyboard(page, browserName, locationsLink)
+      await expect(stopButton).toBeFocused()
+      expect(await labelContent()).toBe('"Остановить видео"')
+      await expect(locationsLink).toBeInViewport({ ratio: 1 })
+
+      const headerLink = page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('link', { name: 'Как помыть' })
+      const headerBox = await page.locator('.site-header').boundingBox()
+      const locationsBox = await locationsLink.boundingBox()
+      const label = await stopButton.evaluate((button) => {
+        const { left, width, bottom, height } = button.getBoundingClientRect()
+        const labelBottom = bottom + parseFloat(getComputedStyle(button, '::after').height)
+        const center = left + width / 2
+        return {
+          top: bottom,
+          bottom: labelBottom,
+          mediaHeight: height,
+          receivesPointer: [bottom + 1, labelBottom - 1].every((y) => document.elementFromPoint(center, y) === button),
+        }
+      })
+      expect(label.mediaHeight).toBeGreaterThan(0)
+      expect(label.mediaHeight).toBeLessThan(10)
+      expect(label.receivesPointer).toBe(true)
+      expect(label.top).toBeGreaterThanOrEqual(headerBox.y + headerBox.height)
+      expect(label.bottom).toBeLessThanOrEqual(locationsBox.y)
+      await headerLink.click({ trial: true })
+      await locationsLink.click({ trial: true, position: { x: locationsBox.width - 30, y: 5 } })
+    })
+  }
+
+  test('keeps the location action available at 390 × 201 with collapsed media', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 201 })
+    await setConnection(page)
+    await page.goto('/')
+    await expect(page.locator('[data-hero-video]')).toHaveCSS('height', '0px')
+    await expect(page.getByRole('button', { name: 'Остановить видео' })).toHaveCount(0)
+    const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
+    await expect(locationsLink).toBeInViewport({ ratio: 1 })
+    const locationsBox = await locationsLink.boundingBox()
+    await locationsLink.click({ trial: true, position: { x: locationsBox.width - 30, y: 5 } })
+  })
+
+  test('requests playback automatically once the video metadata arrives', async ({ page }) => {
+    await setConnection(page)
+    await page.clock.install()
+    await page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        if (this.readyState < HTMLMediaElement.HAVE_METADATA) {
+          this.setAttribute('data-played-before-metadata', '')
+          return Promise.reject(new DOMException('Metadata unavailable', 'NotAllowedError'))
+        }
+        return play.call(this)
+      }
+    })
+    const releaseClip = Promise.withResolvers()
+    await page.route(clipUrl, async (route) => {
+      await releaseClip.promise
+      await route.continue()
+    })
+    const video = page.locator('[data-hero-video]')
+    try {
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+      await expect(video).toHaveAttribute('src')
+      await expect(video).not.toHaveAttribute('autoplay')
+      await page.clock.fastForward(700)
+      await expect(video).not.toHaveAttribute('data-played-before-metadata')
+    } finally {
+      releaseClip.resolve()
+    }
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
+  })
+
+  test('keeps the poster inside the hero and the location link visible during autoplay denial', async ({ page }) => {
+    await page.setViewportSize({ width: 1512, height: 859 })
+    await setConnection(page)
+    await page.addInitScript(() => {
+      HTMLMediaElement.prototype.play = () => new Promise((resolve, reject) => {
+        window.rejectHeroPlayback = () => reject(new DOMException('Autoplay blocked', 'NotAllowedError'))
+      })
+    })
+    await page.goto('/')
+    const stage = page.locator('[data-hero-stage]')
+    const media = stage.locator('[data-hero-media]')
+    const video = stage.locator('video')
+    const picture = stage.locator('picture')
+    const image = picture.locator('img')
+    const locationsLink = stage.getByRole('link', { name: 'Найти мойку' })
+    await expect(video).toHaveAttribute('src')
+    await expect.poll(() => page.evaluate(() => typeof window.rejectHeroPlayback)).toBe('function')
+    expect(await image.boundingBox()).toEqual(await media.boundingBox())
+    expect(await video.boundingBox()).toEqual(await media.boundingBox())
+    await expect(picture).toHaveCSS('z-index', '1')
+    await expect(video).toHaveCSS('z-index', '0')
+    await expectLinkOverMedia(locationsLink, media)
+    await expect(video).not.toHaveAttribute('data-presented')
+    await page.evaluate(() => window.rejectHeroPlayback())
+    await expect(video).not.toHaveAttribute('src')
+    await expect(image).toBeVisible()
+    await expect(stage.getByRole('button')).toHaveCount(0)
+    await expect(stage).not.toHaveAttribute('tabindex')
+    await locationsLink.click()
+    await expect(page).toHaveURL(/#locations$/)
+  })
+
+  test('keeps the poster through a failed video request and a reduced-motion preference', async ({ page }) => {
+    await setConnection(page)
+    await page.route((url) => url.pathname === '/', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text()).replaceAll(
+        /data-(compact|wide)-src="[^"]+"/g, 'data-$1-src="/missing-hero-clip.mp4"',
+      )
+      await route.fulfill({ response, body })
+    })
+    await page.addInitScript(() => {
+      document.addEventListener('error', (event) => {
+        if (event.target.matches?.('[data-hero-video]')) event.target.setAttribute('data-media-failed', '')
+      }, true)
+    })
+    await page.goto('/')
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-media-failed', '')
+    await expect(video).not.toHaveAttribute('src')
+    await expect(page.locator('[data-hero-media] img')).toBeVisible()
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.reload()
+    await expect(video).not.toHaveAttribute('src')
+    await expect(page.getByRole('button', { name: 'Остановить видео' })).toHaveCount(0)
+    await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
+    await expect(page).toHaveURL(/#locations$/)
   })
 })
 
