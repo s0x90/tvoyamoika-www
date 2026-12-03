@@ -230,6 +230,7 @@ test('builds the Yandex map from published pins and keeps address-only links', a
   const html = await home.text()
   const widgetUrl = new URL(html.match(/<iframe src="([^"]+)"/)[1].replaceAll('&amp;', '&'))
   assert.equal(widgetUrl.searchParams.get('pt'), '55.79,54.74~55.9,54.49')
+  assert.equal(widgetUrl.searchParams.get('scroll'), 'false')
   assert.ok(html.includes('https://yandex.ru/maps/?pt=55.79%2C54.74'))
   const address = new URLSearchParams({ text: `${location.city}, ${location.address}` })
   assert.ok(html.includes('https://yandex.ru/maps/?' + address))
