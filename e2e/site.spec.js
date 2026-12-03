@@ -59,62 +59,88 @@ test.describe('public site without JavaScript', () => {
   })
 })
 
-const heroVideoUrl = /\/static\/media\/hero-[^/]+\.mp4$/
-
-async function setFastConnection(page) {
-  await page.addInitScript(() => {
-    const connection = Object.assign(new EventTarget(), {
-      effectiveType: '4g', downlink: 4, rtt: 100, saveData: false,
-    })
+async function setConnection(page, settings = null) {
+  await page.addInitScript((settings) => {
+    const connection = settings ? Object.assign(new EventTarget(), settings) : undefined
     Object.defineProperty(navigator, 'connection', { value: connection })
-  })
+  }, settings)
 }
 
 test.describe('hero motion on touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('keeps touch traffic still until a visitor requests the compact video', async ({ page }) => {
-    await setFastConnection(page)
-    const requests = []
-    await page.route(heroVideoUrl, (route) => {
-      requests.push(route.request().url())
-      return route.continue()
-    })
+  test('plays the compact clip without a button and stops on a tap', async ({ page, browserName }) => {
+    await setConnection(page, { effectiveType: '4g', downlink: 1.6, rtt: 180 })
     await page.goto('/')
-    await expect(page.getByRole('button', { name: 'Смотреть видео' })).toBeVisible()
-    await expect(page.locator('[data-hero-video]')).not.toHaveAttribute('src')
-    expect(requests).toEqual([])
-
-    await page.getByRole('button', { name: 'Смотреть видео' }).tap()
-    const video = page.locator('[data-hero-video]')
+    const stage = page.locator('[data-hero-stage]')
+    const video = stage.locator('[data-hero-video]')
+    if (browserName === 'webkit') {
+      // WebKit can require a gesture for muted playback on touch devices.
+      await expect(page.locator('[data-presented], [data-awaiting-gesture]')).toBeVisible()
+      if (await stage.getAttribute('data-awaiting-gesture') !== null) await video.tap()
+    }
     await expect(video).toHaveAttribute('src', /hero-compact\./)
     await expect(video).toHaveAttribute('data-presented', '')
-    await page.getByRole('button', { name: 'Остановить видео' }).press('Enter')
+    await expect(stage.getByRole('button')).toHaveCount(0)
+    await video.tap()
     await expect(video).not.toHaveAttribute('src')
-    await expect(page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' })).toBeInViewport()
+    await expect(stage.getByRole('link', { name: 'Найти мойку' })).toBeInViewport()
   })
 })
 
 test.describe('hero motion on desktop', () => {
-  test('plays one desktop pass, holds the final frame and restores the poster on request', async ({ page }) => {
-    await setFastConnection(page)
+  test('autoplays without network estimates and holds the final frame', async ({ page }) => {
+    await setConnection(page)
     await page.goto('/')
     const video = page.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('data-presented', '')
     await expect(video).toHaveAttribute('src', /hero-wide\./)
     await video.evaluate((element) => { element.playbackRate = 4 })
-    await expect(page.getByRole('button', { name: 'Вернуть фото' })).toBeVisible()
+    await expect.poll(() => video.evaluate((element) => element.ended)).toBe(true)
     await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).hover()
     await page.locator('#locations').scrollIntoViewIfNeeded()
     await page.locator('[data-hero-stage]').scrollIntoViewIfNeeded()
     await expect.poll(() => video.evaluate((element) => element.ended)).toBe(true)
     await expect(video).toHaveAttribute('data-presented', '')
-    await page.getByRole('button', { name: 'Вернуть фото' }).click()
+    await expect(page.locator('[data-hero-motion-hint]')).toBeHidden()
+  })
+
+  test('restores the poster on Escape and leaves playback stopped', async ({ page }) => {
+    await setConnection(page)
+    await page.goto('/')
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(page.getByText('Esc — остановить видео')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.locator('#locations').scrollIntoViewIfNeeded()
+    await page.locator('[data-hero-stage]').scrollIntoViewIfNeeded()
     await expect(video).not.toHaveAttribute('src')
+    await expect(page.locator('[data-hero-motion-hint]')).toBeHidden()
+  })
+
+  test('allows an Enter retry when the browser requires a gesture', async ({ page }) => {
+    await setConnection(page)
+    await page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play
+      let firstAttempt = true
+      HTMLMediaElement.prototype.play = function () {
+        if (firstAttempt) {
+          firstAttempt = false
+          return Promise.reject(new DOMException('Gesture required', 'NotAllowedError'))
+        }
+        return play.call(this)
+      }
+    })
+    await page.goto('/')
+    const stage = page.locator('[data-hero-stage]')
+    await expect(stage).toHaveAttribute('data-awaiting-gesture', '')
+    await expect(stage.getByRole('button')).toHaveCount(0)
+    await stage.press('Enter')
+    await expect(stage.locator('video')).toHaveAttribute('data-presented', '')
   })
 
   test('keeps the poster through a failed video request and a reduced-motion preference', async ({ page }) => {
-    await setFastConnection(page)
+    await setConnection(page)
     await page.route((url) => url.pathname === '/', async (route) => {
       const response = await route.fetch()
       const body = (await response.text()).replaceAll(
@@ -135,7 +161,7 @@ test.describe('hero motion on desktop', () => {
 
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.reload()
-    await expect(page.locator('[data-hero-motion-toggle]')).toBeHidden()
+    await expect(page.locator('[data-hero-motion-hint]')).toBeHidden()
     await expect(video).not.toHaveAttribute('src')
     await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
     await expect(page).toHaveURL(/#locations$/)

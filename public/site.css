@@ -132,21 +132,29 @@ main:focus { outline: none; }
 .hero-media img, .hero-media video { object-fit: contain; object-position: right center; }
 .hero-media video { position: absolute; inset: 0; opacity: 0; }
 .hero-media video[data-presented] { opacity: 1; }
+.hero-media video[data-presented], [data-awaiting-gesture] .hero-media video { pointer-events: auto; }
 .locations-media img { object-fit: cover; }
 
-.hero-motion-toggle {
+.hero-motion-hint {
   position: absolute;
   inset: auto var(--gutter) 1rem auto;
-  border-color: var(--wash-on-dark-muted);
-  border-radius: .65rem;
-  background: var(--wash-secondary);
+  max-inline-size: calc(100% - 2 * var(--gutter));
+  padding: .2rem .4rem;
+  background: color-mix(in srgb, var(--wash-secondary) 90%, transparent);
   color: var(--wash-on-secondary);
-  font: inherit;
-  cursor: pointer;
+  font-size: .8rem;
+  pointer-events: none;
 }
 
-.hero-motion-toggle[hidden] { display: none; }
-.hero-motion-toggle:hover { background: var(--wash-on-secondary); color: var(--wash-secondary); }
+.hero-motion-touch, .hero-motion-gesture { display: none; }
+
+@media (hover: none) {
+  .hero-motion-keyboard { display: none; }
+  .hero-motion-touch { display: inline; }
+}
+
+[data-awaiting-gesture] :is(.hero-motion-keyboard, .hero-motion-touch) { display: none; }
+[data-awaiting-gesture] .hero-motion-gesture { display: inline; }
 
 .hero-copy { padding-block: clamp(3rem, 7.6vw, 7rem); }
 
@@ -156,7 +164,7 @@ main:focus { outline: none; }
   line-height: .98;
 }
 
-.hero p {
+.hero-copy p {
   margin-block: 1.6rem 2.15rem;
   color: var(--wash-on-dark-muted);
   font-size: clamp(1.15rem, 2.05vw, 1.8rem);
@@ -305,7 +313,7 @@ main:focus { outline: none; }
   .hero-media { position: relative; width: 100%; aspect-ratio: 16 / 9; mask-image: linear-gradient(to bottom, transparent, #000 27%); }
   .hero-copy { padding-block: clamp(2.2rem, 8vw, 4rem) 0; margin-bottom: -1.5rem; }
   .hero h1 { font-size: clamp(1.5rem, 9.15vw, 4.5rem); }
-  .hero p { margin-block: 1.05rem 1.4rem; }
+  .hero-copy p { margin-block: 1.05rem 1.4rem; }
   .steps h3 { line-height: 1.15; }
   .footer-inner { flex-wrap: wrap; padding-block: 1.25rem; }
   .site-footer nav { order: 1; flex-basis: 100%; flex-wrap: wrap; column-gap: 1.25rem; row-gap: 0; }
@@ -315,7 +323,7 @@ main:focus { outline: none; }
   .hero-stage { min-height: 0; }
   .hero-copy { padding-block: 1.5rem 1rem; }
   .hero h1 { font-size: clamp(2rem, 5.2vw, 4rem); }
-  .hero p { margin-block: .85rem 1.15rem; }
+  .hero-copy p { margin-block: .85rem 1.15rem; }
 }
 
 @media (max-width: 720px) {

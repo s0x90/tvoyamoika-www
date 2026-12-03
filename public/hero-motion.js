@@ -1,7 +1,7 @@
 const stage = document.querySelector('[data-hero-stage]')
 const poster = stage.querySelector('picture img')
 const video = stage.querySelector('[data-hero-video]')
-const toggle = stage.querySelector('[data-hero-motion-toggle]')
+const hint = stage.querySelector('[data-hero-motion-hint]')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
@@ -12,9 +12,8 @@ let paintedPoster
 let autoStarted = false
 let attempt
 
-const motionAllowed = () => !reducedMotion.matches && !connection?.saveData
-const canAutoplay = () => motionAllowed() && desktopPointer.matches &&
-  connection?.effectiveType === '4g' && connection.downlink >= 4 && connection.rtt <= 150
+const motionAllowed = () => !reducedMotion.matches && !connection?.saveData &&
+  !['2g', 'slow-2g'].includes(connection?.effectiveType)
 const visible = () => inView && !document.hidden
 
 function stop() {
@@ -27,7 +26,7 @@ function stop() {
   video.removeAttribute('data-presented')
   video.removeAttribute('src')
   video.load()
-  toggle.textContent = 'Смотреть видео'
+  hint.hidden = true
 }
 
 function armDeadline(current) {
@@ -41,10 +40,29 @@ function clearDeadline(current) {
   current.deadline = undefined
 }
 
+function offerGesture() {
+  stage.setAttribute('data-awaiting-gesture', '')
+  stage.setAttribute('aria-describedby', hint.id)
+  stage.tabIndex = 0
+  hint.hidden = false
+}
+
+function clearGesture() {
+  if (!stage.hasAttribute('data-awaiting-gesture')) return
+  stage.removeAttribute('data-awaiting-gesture')
+  stage.removeAttribute('aria-describedby')
+  stage.removeAttribute('tabindex')
+  hint.hidden = true
+}
+
 function play(current) {
   armDeadline(current)
-  video.play().catch(() => {
-    if (attempt === current && !current.pausedForVisibility && !video.ended) stop()
+  video.play().catch((error) => {
+    if (attempt !== current || current.pausedForVisibility || video.ended) return
+    const needsGesture = error.name === 'NotAllowedError' && !current.fromGesture &&
+      !video.hasAttribute('data-presented')
+    stop()
+    if (needsGesture) offerGesture()
   })
 }
 
@@ -52,15 +70,15 @@ function present(current) {
   if (attempt !== current) return
   current.frame = undefined
   video.setAttribute('data-presented', '')
+  hint.hidden = false
   if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(current)
 }
 
-function start(automatic) {
-  const current = { automatic, pausedForVisibility: false }
+function start(fromGesture = false) {
+  const current = { fromGesture, pausedForVisibility: false }
   attempt = current
-  toggle.textContent = 'Остановить видео'
   video.muted = true
-  const compact = !desktopPointer.matches || video.clientWidth <= 720
+  const compact = !desktopPointer.matches || video.clientWidth <= 720 || connection?.effectiveType === '3g'
   video.src = compact ? video.dataset.compactSrc : video.dataset.wideSrc
   if (typeof video.requestVideoFrameCallback === 'function') {
     current.frame = video.requestVideoFrameCallback(() => present(current))
@@ -68,17 +86,25 @@ function start(automatic) {
   play(current)
 }
 
+function startFromGesture() {
+  if (!stage.hasAttribute('data-awaiting-gesture') || !motionAllowed()) return
+  clearGesture()
+  start(true)
+}
+
 function updatePlayback() {
-  toggle.hidden = !motionAllowed()
-  if (!motionAllowed() || (attempt?.automatic && !video.ended && !canAutoplay())) {
+  if (!motionAllowed()) {
     stop()
+    clearGesture()
     return
   }
   if (attempt) {
     if (video.ended) return
     if (!visible()) {
-      if (!video.hasAttribute('data-presented')) stop()
-      else {
+      if (!video.hasAttribute('data-presented')) {
+        autoStarted = false
+        stop()
+      } else {
         attempt.pausedForVisibility = true
         clearDeadline(attempt)
         video.pause()
@@ -89,9 +115,9 @@ function updatePlayback() {
     }
     return
   }
-  if (!autoStarted && paintedPoster && paintedPoster === poster.currentSrc && poster.complete && visible() && canAutoplay()) {
+  if (!autoStarted && paintedPoster && paintedPoster === poster.currentSrc && poster.complete && visible()) {
     autoStarted = true
-    start(true)
+    start()
   }
 }
 
@@ -121,23 +147,26 @@ video.addEventListener('waiting', () => {
 video.addEventListener('ended', () => {
   if (!attempt || !video.ended) return
   clearDeadline(attempt)
-  toggle.textContent = 'Вернуть фото'
+  hint.hidden = true
 })
 video.addEventListener('error', () => {
   if (video.error) stop()
 })
-toggle.addEventListener('click', () => {
-  // A manual stop or start takes precedence over any later automatic trigger.
-  autoStarted = true
-  if (attempt) stop()
-  else if (motionAllowed()) start(false)
+video.addEventListener('click', () => {
+  if (attempt && !video.ended) stop()
+  else startFromGesture()
+})
+stage.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && event.target === stage) startFromGesture()
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && visible() && attempt && !video.ended) stop()
 })
 
 poster.addEventListener('load', preparePoster)
 if (poster.complete) preparePoster()
 document.addEventListener('visibilitychange', updatePlayback)
 reducedMotion.addEventListener('change', updatePlayback)
-desktopPointer.addEventListener('change', updatePlayback)
 connection?.addEventListener('change', updatePlayback)
 new IntersectionObserver(([entry]) => {
   inView = entry.isIntersecting

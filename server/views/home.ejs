@@ -5,7 +5,7 @@
     title: brand.name + ' — мойка самообслуживания',
     description: 'Программы мойки, пошаговая инструкция и адреса моек самообслуживания «Твоя Мойка».'
   }) %>
-  <script type="module" src="/static/hero-motion.js"></script>
+  <script type="module" src="/static/hero-motion.js?v=2"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
@@ -32,7 +32,11 @@
           <p>Выберите программу и помойте автомобиль в своём темпе.</p>
           <a class="button button-primary" href="#locations">Найти мойку <%- include('parts/icon', { name: 'arrow' }) %></a>
         </div>
-        <button class="button hero-motion-toggle" type="button" data-hero-motion-toggle hidden>Смотреть видео</button>
+        <p class="hero-motion-hint" id="hero-motion-hint" data-hero-motion-hint hidden>
+          <span class="hero-motion-keyboard">Esc — остановить видео</span>
+          <span class="hero-motion-touch">Коснитесь видео, чтобы остановить</span>
+          <span class="hero-motion-gesture">Коснитесь видео или нажмите Enter, чтобы начать</span>
+        </p>
       </div>
     </section>
 
