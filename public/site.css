@@ -133,6 +133,7 @@ main:focus { outline: none; }
 .hero-media :is(picture, video) { position: absolute; inset: 0; z-index: 0; }
 .hero-media picture { z-index: 1; overflow: hidden; }
 .hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.hero-media :is(img, video) { object-position: center 56%; }
 .hero-media video[data-presented] { z-index: 2; }
 
 .hero-stop {
@@ -189,6 +190,10 @@ main:focus { outline: none; }
 
 @media (min-width: 20rem) and (min-height: 17.5rem) {
   .hero { --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space)); }
+}
+
+/* Leave the rinse shot clear when the overlay would reach the car. */
+@media (min-width: 46rem) and (max-width: 94rem) and (min-height: 45rem) and (max-aspect-ratio: 5/3) {
   .hero-stage { display: grid; }
   .hero-media, .hero-actions { grid-area: 1 / 1; }
 
