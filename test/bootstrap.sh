@@ -4,6 +4,8 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 scratch=$(mktemp -d /tmp/tvoyamoika-bootstrap-test.XXXXXXXX)
 trap 'find "$scratch" -depth -delete' EXIT
 export BOOTSTRAP_TEST_REPO="$repo"
+package_version=$(jq -er '.version' "$repo/package.json")
+export BOOTSTRAP_TEST_RELEASE="v$package_version"
 bash -c '
     source "$BOOTSTRAP_TEST_REPO/bootstrap.sh"
     [[ $(bootstrap_git ls-remote --get-url "$production_ssh_repository") == "$production_repository" ]]
@@ -121,7 +123,7 @@ SG
     cat > "$state/installer/install.sh" <<'INSTALL'
 set -eu
 IFS= read -r supplied
-[[ $1 == --release && $2 == v0.1.0-rc.1 && $3 == --bootstrap &&
+[[ $1 == --release && $2 == "$BOOTSTRAP_TEST_RELEASE" && $3 == --bootstrap &&
     $4 == "$BOOTSTRAP_TEST_STATE/home/www" && $5 == preview.example.test && $6 == "operator's name" &&
     $supplied == 'fixture password input' &&
     $DOCKER_HOST == "unix://$BOOTSTRAP_TEST_STATE/docker.sock" ]]
