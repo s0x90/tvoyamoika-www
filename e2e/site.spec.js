@@ -1,5 +1,6 @@
 import { expect, test as base } from '@playwright/test'
 import { idempotencyHeader } from '../shared/admin-contract.js'
+import { brand } from '../shared/brand.js'
 import { credentials, location, startTestApp } from '../test/fixtures.js'
 
 const test = base.extend({
@@ -58,6 +59,9 @@ test.describe('public site without JavaScript', () => {
   test('renders the homepage, jumps to locations and expands the FAQ', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Твоя Мойка/)
+    const accountLinks = page.locator(`a[href="${brand.accountUrl}"]`)
+    await expect(accountLinks).toHaveCount(2)
+    for (const link of await accountLinks.all()) await expect(link).toBeHidden()
     const hero = page.locator('[data-hero-stage]')
     await expect(page.getByRole('region', { name: 'Твоя Мойка' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(hero.getByRole('heading', { level: 1, name: 'Твоя Мойка' })).toHaveCount(1)
