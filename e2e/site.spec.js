@@ -42,13 +42,16 @@ test.describe('public site without JavaScript', () => {
   test('renders the homepage, jumps to locations and expands the FAQ', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Твоя Мойка/)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Мойка\s*самообслуживания/)
+    const hero = page.locator('[data-hero-stage]')
+    await expect(page.getByRole('region', { name: 'Твоя Мойка' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(hero.getByRole('heading', { level: 1, name: 'Твоя Мойка' })).toHaveCount(1)
+    await expect(hero.getByText('Выберите программу и помойте автомобиль в своём темпе.')).toHaveCount(0)
     const heroImage = page.locator('[data-hero-media] img')
     await expect(heroImage).toBeVisible()
     await expect.poll(() => heroImage.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0)
     await expect(page.getByRole('heading', { name: 'Активная пена' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Сушка' })).toBeVisible()
-    await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
+    await hero.getByRole('link', { name: 'Найти мойку' }).click()
     await expect(page).toHaveURL(/#locations$/)
     await expect(page.getByRole('heading', { name: 'Найти мойку' })).toBeInViewport()
 
