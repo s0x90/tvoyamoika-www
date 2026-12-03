@@ -13,7 +13,7 @@
     <div class="rail header-inner">
       <%- include('parts/brand') %>
       <nav class="header-nav" aria-label="Основная навигация"><%- include('parts/nav') %></nav>
-      <a class="button account-link" href="<%= brand.accountUrl %>">Личный кабинет</a>
+      <a class="button account-link" href="<%= brand.accountUrl %>" hidden>Личный кабинет</a>
     </div>
   </header>
   <main id="main" tabindex="-1">
@@ -119,7 +119,7 @@
     <div class="rail footer-inner">
       <%- include('parts/brand') %>
       <nav aria-label="Навигация в подвале"><%- include('parts/nav') %><a href="/#faq">Частые вопросы</a></nav>
-      <a href="<%= brand.accountUrl %>">Личный кабинет</a>
+      <a href="<%= brand.accountUrl %>" hidden>Личный кабинет</a>
     </div>
   </footer>
 </body>

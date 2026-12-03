@@ -104,6 +104,8 @@ main:focus { outline: none; }
   line-height: 1.2;
 }
 
+.button[hidden] { display: none; }
+
 .account-link { border-color: var(--wash-on-dark-muted); border-radius: .65rem; white-space: nowrap; }
 
 .account-link:hover, .location-link:hover {
