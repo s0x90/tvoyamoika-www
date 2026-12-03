@@ -46,6 +46,12 @@ async function expectLinkOverMedia(link, media) {
   expect(linkBox.y + linkBox.height).toBeLessThanOrEqual(mediaBox.y + mediaBox.height)
 }
 
+async function expectLinkBelowMedia(link, media) {
+  await expect(link).toBeInViewport({ ratio: 1 })
+  const mediaBox = await media.boundingBox()
+  expect((await link.boundingBox()).y).toBeGreaterThanOrEqual(mediaBox.y + mediaBox.height)
+}
+
 test.describe('public site without JavaScript', () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
@@ -65,7 +71,7 @@ test.describe('public site without JavaScript', () => {
     await expect(page.getByRole('heading', { name: 'Активная пена' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Сушка' })).toBeVisible()
     const locationsLink = hero.getByRole('link', { name: 'Найти мойку' })
-    await expectLinkOverMedia(locationsLink, heroMedia)
+    await expectLinkBelowMedia(locationsLink, heroMedia)
     await locationsLink.click()
     await expect(page).toHaveURL(/#locations$/)
     await expect(page.getByRole('heading', { name: 'Найти мойку' })).toBeInViewport()
@@ -76,7 +82,58 @@ test.describe('public site without JavaScript', () => {
     await expect(answer).toBeVisible()
   })
 
-  test('keeps the hero location link over the media in short viewports', async ({ browser, baseURL }) => {
+  for (const { width, height, isMobile, fullBleed, linkBelow } of [
+    { width: 3440, height: 1300, isMobile: false, fullBleed: true, linkBelow: false },
+    { width: 3440, height: 760, isMobile: false, fullBleed: false, linkBelow: false },
+    { width: 926, height: 320, isMobile: true, fullBleed: false, linkBelow: true },
+    { width: 390, height: 844, isMobile: true, fullBleed: true, linkBelow: true },
+    { width: 390, height: 260, isMobile: true, fullBleed: false, linkBelow: true },
+  ]) {
+    test(`keeps the sign and front plate in the hero frame at ${width} × ${height}`, async ({ browser, baseURL }) => {
+      const page = await browser.newPage({
+        baseURL, javaScriptEnabled: false, viewport: { width, height }, isMobile, hasTouch: isMobile,
+      })
+      try {
+        await page.goto('/')
+        const hero = page.locator('[data-hero-stage]')
+        const media = hero.locator('[data-hero-media]')
+        const image = media.locator('img')
+        const visibleFrame = await image.evaluate(async (image) => {
+          await image.decode()
+          const { x, width, height } = image.getBoundingClientRect()
+          const [, verticalPosition] = getComputedStyle(image).objectPosition.split(' ')
+          const visibleHeight = Math.min(1, height * image.naturalWidth / (width * image.naturalHeight))
+          const top = (1 - visibleHeight) * parseFloat(verticalPosition) / 100
+          return { x, width, top, bottom: top + visibleHeight }
+        })
+
+        if (fullBleed) {
+          expect(visibleFrame.x).toBe(0)
+          expect(visibleFrame.width).toBe(width)
+        } else {
+          expect(visibleFrame.width).toBeLessThan(width)
+          expect(visibleFrame.x + visibleFrame.width / 2).toBeCloseTo(width / 2, 1)
+        }
+        // These bounds enclose the opening sign and the blank plate on the 720-line source.
+        expect(visibleFrame.top).toBeLessThanOrEqual(200 / 720)
+        expect(visibleFrame.bottom).toBeGreaterThanOrEqual(550 / 720)
+
+        const link = hero.getByRole('link', { name: 'Найти мойку' })
+        if (linkBelow) {
+          await expectLinkBelowMedia(link, media)
+        } else {
+          await expectLinkOverMedia(link, image)
+          expect((await link.boundingBox()).x - visibleFrame.x).toBeLessThan(visibleFrame.width * .1)
+        }
+        await link.press('Enter')
+        await expect(page).toHaveURL(/#locations$/)
+      } finally {
+        await page.close()
+      }
+    })
+  }
+
+  test('keeps the hero location link below the media and visible in short viewports', async ({ browser, baseURL }) => {
     const viewports = [
       { width: 1024, height: 420, isMobile: false },
       { width: 844, height: 390, isMobile: true },
@@ -95,7 +152,7 @@ test.describe('public site without JavaScript', () => {
           const hero = page.locator('[data-hero-stage]')
           const media = hero.locator('[data-hero-media]')
           const link = hero.getByRole('link', { name: 'Найти мойку' })
-          await expectLinkOverMedia(link, media)
+          await expectLinkBelowMedia(link, media)
           const mediaBox = await media.boundingBox()
           expect(mediaBox.x).toBe(0)
           expect(mediaBox.width).toBe(width)
@@ -128,7 +185,7 @@ test.describe('hero motion on touch', () => {
     const stopButton = stage.getByRole('button', { name: 'Остановить видео' })
     const locationsLink = stage.getByRole('link', { name: 'Найти мойку' })
     expect(await stopButton.boundingBox()).toEqual(await video.boundingBox())
-    await expectLinkOverMedia(locationsLink, video)
+    await expectLinkBelowMedia(locationsLink, video)
     await locationsLink.tap({ trial: true })
     await stopButton.tap()
     await expect(video).not.toHaveAttribute('src')
