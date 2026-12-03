@@ -1,5 +1,5 @@
 // Paste into the browser console on /admin after signing in. The import creates drafts.
-await (async () => {
+(async () => {
   if (window.location.pathname.replace(/\/$/, '') !== '/admin') {
     throw new Error('Войдите в панель управления и откройте /admin.')
   }
