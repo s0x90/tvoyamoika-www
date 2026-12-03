@@ -43,7 +43,7 @@ function longitudeBounds(points) {
 
 export function locationsMapEmbedUrl(locations) {
   const url = new URL('/map-widget/v1/', yandexMapsOrigin)
-  url.search = 'll=&z=&l=map&pt='
+  url.search = 'll=&z=&l=map&pt=&scroll=false'
   let urlLength = url.href.length
   const markers = new Map()
   for (const { coordinates } of locations) {
