@@ -7,6 +7,8 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
 const playbackDeadline = 8000
+// Touching the viewport edge can register as intersecting with zero visible area.
+const minimumVisibleRatio = 0.0001
 
 let inView = false
 let hasMediaArea = false
@@ -138,10 +140,11 @@ if (poster.complete) preparePoster()
 document.addEventListener('visibilitychange', updatePlayback)
 reducedMotion.addEventListener('change', updatePlayback)
 connection?.addEventListener('change', updatePlayback)
-new IntersectionObserver(([entry]) => {
-  inView = entry.isIntersecting
+new IntersectionObserver((entries) => {
+  const entry = entries[entries.length - 1]
+  inView = entry.intersectionRatio >= minimumVisibleRatio
   updatePlayback()
-}).observe(video)
+}, { threshold: minimumVisibleRatio }).observe(video)
 new ResizeObserver(([entry]) => {
   const { width, height } = entry.contentRect
   hasMediaArea = width > 0 && height > 0

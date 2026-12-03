@@ -285,6 +285,26 @@ test.describe('hero motion on desktop', () => {
     await expect(page.getByText('Esc — остановить видео')).toHaveCount(0)
   })
 
+  test('pauses when the hero video reaches the viewport edge and resumes when visible', async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 700 })
+    await setConnection(page)
+    await page.goto('/')
+
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(video).toHaveJSProperty('paused', false)
+
+    await video.evaluate((element) => window.scrollTo(0, window.scrollY + element.getBoundingClientRect().bottom))
+    await expect.poll(() => video.evaluate((element) => element.getBoundingClientRect().bottom)).toBe(0)
+    await expect(video).toHaveJSProperty('paused', true)
+    const pausedAt = await video.evaluate((element) => element.currentTime)
+    expect(pausedAt).toBeGreaterThan(0)
+
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(pausedAt)
+  })
+
   test('restores the poster on Escape and leaves playback stopped', async ({ page }) => {
     await setConnection(page)
     await page.goto('/')

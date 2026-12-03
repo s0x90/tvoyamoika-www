@@ -114,14 +114,19 @@ main:focus { outline: none; }
 .hero-media, .locations-media { pointer-events: none; }
 
 .hero {
+  --hero-viewport-height: 100vh;
   --hero-stop-label-height: 2rem;
-  --hero-media-space: calc(100svh - var(--hero-header-space) - var(--hero-stop-label-height) - var(--primary-action-min-height) - 1rem);
+  --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space) - var(--hero-stop-label-height) - var(--primary-action-min-height) - 1rem);
+}
+
+@supports (height: 100svh) {
+  .hero { --hero-viewport-height: 100svh; }
 }
 
 .hero-media {
   position: relative;
   width: 100%;
-  height: min(56.25vw, 43rem, 75svh, max(0px, var(--hero-media-space)));
+  height: min(56.25vw, 43rem, calc(var(--hero-viewport-height) * .75), max(0px, var(--hero-media-space)));
 }
 
 .locations-media { position: absolute; z-index: -1; inset: 0 0 0 auto; overflow: hidden; }
