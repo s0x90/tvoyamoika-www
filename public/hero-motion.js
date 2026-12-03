@@ -1,10 +1,10 @@
 const stage = document.querySelector('[data-hero-stage]')
 const poster = stage.querySelector('picture img')
 const video = stage.querySelector('[data-hero-video]')
-const hint = stage.querySelector('[data-hero-motion-hint]')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
+const nativeAutoplayDelay = 500
 const playbackDeadline = 8000
 
 let inView = false
@@ -18,15 +18,14 @@ const visible = () => inView && !document.hidden
 
 function stop() {
   if (!attempt) return
-  const { deadline, frame } = attempt
+  const { deadline, autoplayRetry } = attempt
   attempt = undefined
   clearTimeout(deadline)
-  if (frame !== undefined) video.cancelVideoFrameCallback(frame)
+  clearTimeout(autoplayRetry)
   video.pause()
   video.removeAttribute('data-presented')
   video.removeAttribute('src')
   video.load()
-  hint.hidden = true
 }
 
 function armDeadline(current) {
@@ -40,24 +39,23 @@ function clearDeadline(current) {
   current.deadline = undefined
 }
 
-function present(current) {
-  if (attempt !== current) return
-  current.frame = undefined
-  video.setAttribute('data-presented', '')
-  hint.hidden = false
-  if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(current)
+function requestPlayback(current) {
+  armDeadline(current)
+  video.play().catch(() => {
+    // The media error event or playback deadline handles a failed start.
+  })
 }
 
 function start() {
   const current = { pausedForVisibility: false }
   attempt = current
   video.muted = true
-  if (typeof video.requestVideoFrameCallback === 'function') {
-    current.frame = video.requestVideoFrameCallback(() => present(current))
-  }
-  armDeadline(current)
   const compact = !desktopPointer.matches || video.clientWidth <= 720 || connection?.effectiveType === '3g'
+  armDeadline(current)
   video.src = compact ? video.dataset.compactSrc : video.dataset.wideSrc
+  current.autoplayRetry = setTimeout(() => {
+    if (attempt === current && visible() && video.paused) requestPlayback(current)
+  }, nativeAutoplayDelay)
 }
 
 function updatePlayback() {
@@ -76,12 +74,8 @@ function updatePlayback() {
         video.pause()
       }
     } else if (attempt.pausedForVisibility) {
-      const current = attempt
-      current.pausedForVisibility = false
-      armDeadline(current)
-      video.play().catch(() => {
-        if (attempt === current && !current.pausedForVisibility) stop()
-      })
+      attempt.pausedForVisibility = false
+      requestPlayback(attempt)
     }
     return
   }
@@ -108,8 +102,14 @@ async function preparePoster() {
 
 video.addEventListener('playing', () => {
   if (!attempt) return
-  if (typeof video.requestVideoFrameCallback !== 'function') present(attempt)
+  clearTimeout(attempt.autoplayRetry)
   if (video.hasAttribute('data-presented')) clearDeadline(attempt)
+})
+video.addEventListener('timeupdate', () => {
+  if (!attempt || !visible() || video.paused || video.currentTime === 0 ||
+      video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.hasAttribute('data-presented')) return
+  video.setAttribute('data-presented', '')
+  if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(attempt)
 })
 video.addEventListener('waiting', () => {
   if (attempt && !video.paused) armDeadline(attempt)

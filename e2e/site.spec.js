@@ -66,6 +66,14 @@ async function setConnection(page, settings = null) {
   }, settings)
 }
 
+async function disableNativeAutoplay(page) {
+  await page.route((url) => url.pathname === '/', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace('<video preload="none" autoplay', '<video preload="auto"')
+    await route.fulfill({ response, body })
+  })
+}
+
 test.describe('hero motion on touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
@@ -76,6 +84,7 @@ test.describe('hero motion on touch', () => {
     const video = stage.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('src', /hero-compact\./)
     await expect(video).toHaveAttribute('data-presented', '')
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
     await expect(stage.getByRole('button')).toHaveCount(0)
     await video.tap()
     await expect(video).not.toHaveAttribute('src')
@@ -90,6 +99,7 @@ test.describe('hero motion on desktop', () => {
     const video = page.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('data-presented', '')
     await expect(video).toHaveAttribute('src', /hero-wide\./)
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
     await video.evaluate((element) => new Promise((resolve) => {
       element.addEventListener('seeked', resolve, { once: true })
       element.currentTime = element.duration - 0.4
@@ -97,7 +107,7 @@ test.describe('hero motion on desktop', () => {
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeLessThan(2)
     await expect(video).toHaveJSProperty('paused', false)
     await expect(video).toHaveAttribute('data-presented', '')
-    await expect(page.locator('[data-hero-motion-hint]')).toBeVisible()
+    await expect(page.getByText('Esc — остановить видео')).toHaveCount(0)
   })
 
   test('restores the poster on Escape and leaves playback stopped', async ({ page }) => {
@@ -105,32 +115,39 @@ test.describe('hero motion on desktop', () => {
     await page.goto('/')
     const video = page.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('data-presented', '')
-    await expect(page.getByText('Esc — остановить видео')).toBeVisible()
     await page.keyboard.press('Escape')
     await page.locator('#locations').scrollIntoViewIfNeeded()
     await page.locator('[data-hero-stage]').scrollIntoViewIfNeeded()
     await expect(video).not.toHaveAttribute('src')
-    await expect(page.locator('[data-hero-motion-hint]')).toBeHidden()
+  })
+
+  test('requests playback when the native autoplay attribute does not start the video', async ({ page }) => {
+    await setConnection(page)
+    await disableNativeAutoplay(page)
+    await page.goto('/')
+    const video = page.locator('[data-hero-video]')
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
   })
 
   test('restores the still when muted autoplay cannot start', async ({ page }) => {
     await setConnection(page)
     await page.clock.install()
-    await page.route((url) => url.pathname === '/', async (route) => {
-      const response = await route.fetch()
-      const body = (await response.text()).replace('<video preload="none" autoplay', '<video preload="none"')
-      await route.fulfill({ response, body })
+    await disableNativeAutoplay(page)
+    await page.addInitScript(() => {
+      HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'))
     })
     await page.goto('/')
     const stage = page.locator('[data-hero-stage]')
     const video = stage.locator('video')
     await expect(video).toHaveAttribute('src')
+    await expect.poll(() => video.evaluate((element) => element.readyState)).toBeGreaterThanOrEqual(2)
+    await expect(video).not.toHaveAttribute('data-presented')
     await page.clock.fastForward(8100)
     await expect(video).not.toHaveAttribute('src')
     await expect(stage.locator('picture img')).toBeVisible()
     await expect(stage.getByRole('button')).toHaveCount(0)
     await expect(stage).not.toHaveAttribute('tabindex')
-    await expect(stage.locator('[data-hero-motion-hint]')).toBeHidden()
   })
 
   test('keeps the poster through a failed video request and a reduced-motion preference', async ({ page }) => {
@@ -155,7 +172,6 @@ test.describe('hero motion on desktop', () => {
 
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.reload()
-    await expect(page.locator('[data-hero-motion-hint]')).toBeHidden()
     await expect(video).not.toHaveAttribute('src')
     await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
     await expect(page).toHaveURL(/#locations$/)

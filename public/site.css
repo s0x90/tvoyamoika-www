@@ -134,24 +134,6 @@ main:focus { outline: none; }
 .hero-media video[data-presented] { z-index: 2; pointer-events: auto; }
 .locations-media img { object-fit: cover; }
 
-.hero-motion-hint {
-  position: absolute;
-  inset: auto var(--gutter) 1rem auto;
-  max-inline-size: calc(100% - 2 * var(--gutter));
-  padding: .2rem .4rem;
-  background: color-mix(in srgb, var(--wash-secondary) 90%, transparent);
-  color: var(--wash-on-secondary);
-  font-size: .8rem;
-  pointer-events: none;
-}
-
-.hero-motion-touch { display: none; }
-
-@media (hover: none) {
-  .hero-motion-keyboard { display: none; }
-  .hero-motion-touch { display: inline; }
-}
-
 .hero-copy { padding-block: clamp(3rem, 7.6vw, 7rem); }
 
 .hero h1 {
