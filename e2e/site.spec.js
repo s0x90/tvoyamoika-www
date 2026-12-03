@@ -47,6 +47,7 @@ test.describe('public site without JavaScript', () => {
     await expect(heroImage).toBeVisible()
     await expect.poll(() => heroImage.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0)
     await expect(page.getByRole('heading', { name: 'Активная пена' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Сушка' })).toBeVisible()
     await page.locator('[data-hero-stage]').getByRole('link', { name: 'Найти мойку' }).click()
     await expect(page).toHaveURL(/#locations$/)
     await expect(page.getByRole('heading', { name: 'Найти мойку' })).toBeInViewport()
@@ -96,6 +97,7 @@ test('signs in, persists a draft, publishes it, and signs out', async ({ page, r
 
   await page.getByRole('tab', { name: 'Программы' }).click()
   await expect(page.getByRole('tabpanel')).toContainText('Активная пена')
+  await expect(page.getByRole('tabpanel').getByRole('row').filter({ hasText: 'Сушка' })).toBeVisible()
   await page.getByRole('button', { name: 'Выйти' }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Вход в панель управления' })).toBeVisible()

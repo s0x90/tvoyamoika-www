@@ -11,7 +11,26 @@ const starterPrograms = [
   ['Осмос', 'Финальное ополаскивание очищенной водой уменьшает разводы.', 'osmosis'],
 ]
 
-const schemaVersion = 2
+const schemaVersion = 3
+const insertStarterProgram = "INSERT INTO entries (collection, content, published, position) VALUES ('programs', ?, 1, ?)"
+
+function addDryingProgram(db) {
+  const program = {
+    title: 'Сушка',
+    description: 'Поток воздуха сдувает капли воды с кузова после ополаскивания.',
+    icon: 'drying',
+    tariff: '',
+  }
+  const entries = db.prepare(`
+    SELECT json_extract(content, '$.title') AS title, json_extract(content, '$.icon') AS icon, position
+    FROM entries WHERE collection = 'programs' ORDER BY position DESC
+  `).all()
+  const title = program.title.toLowerCase()
+  if (entries.some((entry) => entry.icon === program.icon || String(entry.title).trim().toLowerCase() === title)) return
+
+  const position = Math.min((entries[0]?.position ?? 0) + 10, maxCatalogPosition)
+  db.prepare(insertStarterProgram).run(JSON.stringify(program), position)
+}
 
 function migrate(db) {
   db.exec('PRAGMA journal_mode = WAL; BEGIN IMMEDIATE;')
@@ -29,7 +48,7 @@ function migrate(db) {
       ) STRICT;
       CREATE INDEX entries_order ON entries (collection, position, id);
     `)
-    const seed = db.prepare("INSERT INTO entries (collection, content, published, position) VALUES ('programs', ?, 1, ?)")
+    const seed = db.prepare(insertStarterProgram)
     starterPrograms.forEach(([title, description, icon], index) => {
       seed.run(JSON.stringify({ title, description, icon, tariff: '' }), (index + 1) * 10)
     })
@@ -39,9 +58,10 @@ function migrate(db) {
       ALTER TABLE entries ADD COLUMN create_key TEXT;
       ALTER TABLE entries ADD COLUMN create_fingerprint TEXT;
       CREATE UNIQUE INDEX entries_create_key ON entries (collection, create_key);
-      PRAGMA user_version = ${schemaVersion};
     `)
   }
+  if (version < 3) addDryingProgram(db)
+  if (version < schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion};`)
   db.exec('COMMIT;')
 }
 

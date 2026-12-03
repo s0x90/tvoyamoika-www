@@ -176,8 +176,7 @@ healthy_web "$port"
 expect_previous
 [[ ! -e $pending_deploy ]]
 
-sed -e 's/const schemaVersion = 2/const schemaVersion = 3/' \
-    -e "s/db.exec('COMMIT;')/db.exec('PRAGMA user_version = 3; COMMIT;')/" server/content.js > content.tmp
+sed -E 's/^const schemaVersion = [0-9]+$/const schemaVersion = 999/' server/content.js > content.tmp
 mv content.tmp server/content.js
 cp "$deployment_state" expected.last-good
 if run_deploy "$port" incompatible "$(web_container)" > incompatible.log 2>&1; then die 'An unhealthy release was accepted.'; fi

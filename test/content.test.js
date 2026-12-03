@@ -61,7 +61,9 @@ test('persists catalog records across restarts and seeds starter programs only o
   const initial = openContent(path)
   try {
     starters = initial.list('programs')
-    assert.equal(starters.length, 4)
+    assert.equal(starters.length, 5)
+    assert.equal(starters.at(-1).title, 'Сушка')
+    assert.equal(starters.at(-1).icon, 'drying')
     assert.ok(starters.every(({ published, tariff }) => published && tariff === ''))
     entry = initial.create('locations', submission, key).entry
   } finally {
@@ -73,6 +75,48 @@ test('persists catalog records across restarts and seeds starter programs only o
   assert.deepEqual(reopened.list('programs'), starters)
   assert.deepEqual(reopened.list('locations', true), [entry])
   assert.deepEqual(reopened.create('locations', submission, key), { entry, created: false })
+})
+
+test('adds drying once to existing catalogs and preserves an operator’s drying draft', async (t) => {
+  const { path } = await temporaryDirectory(t)
+  for (const existingTitle of ['Своя программа', 'СУШКА']) {
+    const dbPath = join(path, `${existingTitle}.sqlite`)
+    openContent(dbPath).close()
+    const db = new DatabaseSync(dbPath)
+    try {
+      // Versions 2 and 3 share the same table schema.
+      db.exec('PRAGMA user_version = 2; DELETE FROM entries;')
+      db.prepare(`
+        INSERT INTO entries (collection, content, published, position, revision)
+        VALUES ('programs', ?, 0, ?, 2)
+      `).run(JSON.stringify({ title: existingTitle, description: 'Описание', icon: 'drop', tariff: '25 ₽/мин' }), maxCatalogPosition)
+    } finally {
+      db.close()
+    }
+
+    const upgraded = openContent(dbPath)
+    const entries = upgraded.list('programs')
+    upgraded.close()
+    assert.deepEqual(entries[0], {
+      id: 1, title: existingTitle, description: 'Описание', icon: 'drop', tariff: '25 ₽/мин',
+      position: maxCatalogPosition, revision: 2, published: false, createKey: null,
+    })
+    const hasExistingDrying = existingTitle === 'СУШКА'
+    assert.equal(entries.length, hasExistingDrying ? 1 : 2)
+    if (!hasExistingDrying) {
+      assert.equal(entries[1].title, 'Сушка')
+      assert.equal(entries[1].position, maxCatalogPosition)
+      assert.equal(entries[1].published, true)
+      assert.equal(entries[1].tariff, '')
+    }
+
+    const reopened = openContent(dbPath)
+    try {
+      assert.deepEqual(reopened.list('programs'), entries)
+    } finally {
+      reopened.close()
+    }
+  }
 })
 
 test('refuses databases from a newer version and leaves their version intact', async (t) => {
