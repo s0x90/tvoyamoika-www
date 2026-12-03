@@ -25,11 +25,17 @@ function addDryingProgram(db) {
   const dryingTitles = new Set([
     program.title.toLowerCase(),
     'сушка воздухом',
+    'сушка сжатым воздухом',
     'сушка кузова',
     'сушка кузова воздухом',
+    'сушка автомобиля',
+    'сушка машины',
     'воздушная сушка',
     'турбосушка',
     'турбо сушка',
+    'обдув кузова',
+    'обдув автомобиля',
+    'обдув машины',
   ])
   const entries = db.prepare(`
     SELECT json_extract(content, '$.title') AS title, json_extract(content, '$.icon') AS icon, published, position
@@ -38,7 +44,7 @@ function addDryingProgram(db) {
   let lastPosition = 0
   let hasPublishedProgram = false
   for (const entry of entries) {
-    const title = String(entry.title).toLowerCase().replace(/[\s\p{Pd}]+/gu, ' ').trim()
+    const title = String(entry.title).toLowerCase().replace(/[\s\p{P}]+/gu, ' ').trim()
     if (entry.icon === program.icon || dryingTitles.has(title)) return
     lastPosition = Math.max(lastPosition, entry.position)
     hasPublishedProgram ||= entry.published === 1

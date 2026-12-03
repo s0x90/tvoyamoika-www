@@ -84,7 +84,11 @@ test('upgrades catalog v2 without duplicating drying programs or publishing a hi
     { title: 'Своя программа', published: false, addDrying: true },
     { title: 'СУШКА', published: false, addDrying: false },
     { title: 'Сушка воздухом', published: true, addDrying: false },
+    { title: 'Сушка (воздухом)', published: true, addDrying: false },
+    { title: 'Сушка автомобиля', published: true, addDrying: false },
     { title: 'Турбо-сушка', published: true, addDrying: false },
+    { title: 'Обдув кузова', published: true, addDrying: false },
+    { title: 'Воск + сушка', published: true, addDrying: true },
   ]
   for (const [index, { title, published, addDrying }] of cases.entries()) {
     const dbPath = join(path, `${index}.sqlite`)
