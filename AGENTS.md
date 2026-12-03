@@ -5,6 +5,7 @@
 - Express serves the Russian-language public site from EJS templates. Navigation, wash programs, locations, and FAQ work without JavaScript. Vue and Vuetify Material Design 3 are confined to `/admin`.
 - `shared/brand.js` owns the palette and identity shared with the public site and admin. `shared/catalog.js` owns the editable catalog fields and ordering limit.
 - SQLite stores locations and wash programs in the persistent Compose `content` volume. The public catalog reads published rows only. Starter programs describe common wash modes. Publish real addresses, hours, and tariffs only when supplied by the operator.
+- The version 3 content migration preserves operator entries with recognized standalone drying titles. A new «Сушка» entry starts as a draft when the catalog has no published programs.
 - The admin uses an in-process session and sign-in limits. Trust forwarded client addresses only from explicitly configured proxy IPs or CIDRs. Keep revision checks on edits, and preserve the per-draft idempotency key across interrupted create requests. Apply schema changes through versioned migrations in `server/content.js`.
 
 ## Hero media
