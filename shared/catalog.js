@@ -30,6 +30,7 @@ export const catalog = {
           { title: 'Пена', value: 'foam' },
           { title: 'Струя воды', value: 'pressure' },
           { title: 'Финальное ополаскивание', value: 'osmosis' },
+          { title: 'Сушка', value: 'drying' },
         ],
       }),
     ],

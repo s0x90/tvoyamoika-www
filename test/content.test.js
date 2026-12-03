@@ -61,7 +61,9 @@ test('persists catalog records across restarts and seeds starter programs only o
   const initial = openContent(path)
   try {
     starters = initial.list('programs')
-    assert.equal(starters.length, 4)
+    assert.equal(starters.length, 5)
+    assert.equal(starters.at(-1).title, 'Сушка')
+    assert.equal(starters.at(-1).icon, 'drying')
     assert.ok(starters.every(({ published, tariff }) => published && tariff === ''))
     entry = initial.create('locations', submission, key).entry
   } finally {
@@ -73,6 +75,61 @@ test('persists catalog records across restarts and seeds starter programs only o
   assert.deepEqual(reopened.list('programs'), starters)
   assert.deepEqual(reopened.list('locations', true), [entry])
   assert.deepEqual(reopened.create('locations', submission, key), { entry, created: false })
+})
+
+test('upgrades catalog v2 without duplicating drying programs or publishing a hidden catalog', async (t) => {
+  const { path, beforeRemoval } = await temporaryDirectory(t)
+  const cases = [
+    { title: 'Своя программа', published: true, addDrying: true },
+    { title: 'Своя программа', published: false, addDrying: true },
+    { title: 'СУШКА', published: false, addDrying: false },
+    { title: 'Сушка воздухом', published: true, addDrying: false },
+    { title: 'Сушка (воздухом)', published: true, addDrying: false },
+    { title: 'Сушка автомобиля', published: true, addDrying: false },
+    { title: 'Турбо-сушка', published: true, addDrying: false },
+    { title: 'Обдув кузова', published: true, addDrying: false },
+    { title: 'Воск + сушка', published: true, addDrying: true },
+  ]
+  for (const [index, { title, published, addDrying }] of cases.entries()) {
+    const dbPath = join(path, `${index}.sqlite`)
+    openContent(dbPath).close()
+    const db = new DatabaseSync(dbPath)
+    const existing = { title, description: 'Описание', icon: 'drop', tariff: '25 ₽/мин' }
+    try {
+      // Versions 2 and 3 share the same table schema.
+      db.exec('PRAGMA user_version = 2; DELETE FROM entries;')
+      db.prepare(`
+        INSERT INTO entries (collection, content, published, position, revision)
+        VALUES ('programs', ?, ?, ?, 2)
+      `).run(JSON.stringify(existing), Number(published), maxCatalogPosition)
+    } finally {
+      db.close()
+    }
+
+    const upgraded = openContent(dbPath)
+    let entries
+    try {
+      entries = upgraded.list('programs')
+      assert.deepEqual(upgraded.list('programs', true).map(({ title }) => title),
+        entries.filter((entry) => entry.published).map(({ title }) => title))
+    } finally {
+      upgraded.close()
+    }
+    assert.deepEqual(entries[0], {
+      ...existing, id: 1, position: maxCatalogPosition, revision: 2, published, createKey: null,
+    })
+    assert.equal(entries.length, addDrying ? 2 : 1)
+    if (addDrying) {
+      assert.equal(entries[1].title, 'Сушка')
+      assert.equal(entries[1].position, maxCatalogPosition)
+      assert.equal(entries[1].published, published)
+      assert.equal(entries[1].tariff, '')
+    }
+
+    const reopened = openContent(dbPath)
+    beforeRemoval(reopened.close)
+    assert.deepEqual(reopened.list('programs'), entries)
+  }
 })
 
 test('refuses databases from a newer version and leaves their version intact', async (t) => {
