@@ -13,6 +13,29 @@ unset production_settings_file
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
+bootstrap_release_keyring() {
+    [[ -n ${HOME:-} ]] || return 1
+    printf '%s\n' "$HOME/.config/tvoyamoika/release-gnupg"
+}
+
+verify_release_tag() (
+    local keyring status
+    if [[ -z ${GNUPGHOME:-} ]] && keyring=$(bootstrap_release_keyring) && [[ -d $keyring ]]; then
+        export GNUPGHOME="$keyring"
+    else
+        keyring=
+    fi
+    if git -c gpg.minTrustLevel=fully verify-tag "$1"; then
+        return 0
+    else
+        status=$?
+    fi
+    if [[ -n $keyring ]]; then
+        printf 'Verification used bootstrap OpenPGP keyring %s. Set GNUPGHOME to select another configured trusted OpenPGP keyring.\n' "$keyring" >&2
+    fi
+    return "$status"
+)
+
 bootstrap_git() {
     git -c protocol.ssh.allow=never \
         -c "url.$production_repository.insteadOf=$production_repository" \

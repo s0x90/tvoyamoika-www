@@ -14,7 +14,6 @@ tmpfiles_dir=/etc/tmpfiles.d
 lock_dir=/var/lock
 systemd_runtime=/run/systemd/system
 os_release=/etc/os-release
-bootstrap_config_dir="$HOME/.config/tvoyamoika"
 
 fetch() {
     curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 --retry-max-time 75 "$@"
@@ -156,6 +155,9 @@ main() {
         return 0
     fi
     [[ $# == 2 && -n $1 && -n $2 ]] || die "$usage"
+    local keyring
+    keyring=$(bootstrap_release_keyring) || die 'Set HOME to the deployment account home directory.'
+    local bootstrap_config_dir=${keyring%/*}
     [[ $(uname -sm) == 'Linux x86_64' ]] || die 'Use a Linux x86-64 deployment host.'
     [[ $(id -un) == "$deploy_user" ]] || die "Run this installer as $deploy_user."
     [[ -d $systemd_runtime ]] || die 'Use a deployment host running systemd.'
@@ -201,7 +203,6 @@ main() {
     [[ -w $deployment_lock ]] || die 'The deployment lock is not writable by the deploy user.'
     prepare_checkout
 
-    local keyring="$bootstrap_config_dir/release-gnupg"
     prepare_release_key "$keyring"
     local -a installer=(env -u DOCKER_CONTEXT "DOCKER_HOST=unix://$docker_socket" "GNUPGHOME=$keyring"
         bash "$installer_dir/install.sh" --release "$release" --bootstrap "$checkout" "$domain" "$admin_user")

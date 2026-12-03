@@ -4,6 +4,12 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 scratch=$(mktemp -d /tmp/tvoyamoika-bootstrap-test.XXXXXXXX)
 trap 'find "$scratch" -depth -delete' EXIT
 export BOOTSTRAP_TEST_REPO="$repo"
+env -u HOME bash "$repo/bootstrap.sh" --help | grep -q '^Usage:'
+if env -u HOME bash "$repo/bootstrap.sh" preview.example.test operator > "$scratch/missing-home.log" 2>&1; then
+    echo 'Bootstrap accepted an unset HOME.' >&2
+    exit 1
+fi
+grep -Fq 'Set HOME' "$scratch/missing-home.log"
 package_version=$(jq -er '.version' "$repo/package.json")
 export BOOTSTRAP_TEST_RELEASE="v$package_version"
 bash -c '
@@ -20,7 +26,9 @@ state=$BOOTSTRAP_TEST_STATE
 export PATH="$state/bin:$PATH"
 installer_dir="$state/installer"
 checkout="$state/home/www"
-bootstrap_config_dir="$state/home/.config/tvoyamoika"
+bootstrap_release_keyring() {
+    printf '%s\n' "$state/home/.config/tvoyamoika/release-gnupg"
+}
 apt_dir="$state/apt"
 tmpfiles_dir="$state/tmpfiles"
 lock_dir="$state/lock"
@@ -126,6 +134,7 @@ IFS= read -r supplied
 [[ $1 == --release && $2 == "$BOOTSTRAP_TEST_RELEASE" && $3 == --bootstrap &&
     $4 == "$BOOTSTRAP_TEST_STATE/home/www" && $5 == preview.example.test && $6 == "operator's name" &&
     $supplied == 'fixture password input' &&
+    $GNUPGHOME == "$BOOTSTRAP_TEST_STATE/home/.config/tvoyamoika/release-gnupg" &&
     $DOCKER_HOST == "unix://$BOOTSTRAP_TEST_STATE/docker.sock" ]]
 printf 'installer called\n' >> "$BOOTSTRAP_TEST_STATE/trace"
 INSTALL

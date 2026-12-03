@@ -81,7 +81,7 @@ if [[ -n $release ]]; then
     fetch_release=(git)
     if [[ -n $checkout ]]; then fetch_release=(bootstrap_git); fi
     "${fetch_release[@]}" fetch --no-tags origin "$tag_ref:$tag_ref" || die "Could not fetch release tag $release."
-    git -c gpg.minTrustLevel=fully verify-tag "$tag_ref" || die "Could not verify a trusted signature for $release."
+    verify_release_tag "$tag_ref" || die "Could not verify a trusted signature for $release."
     revision=$(git rev-parse --verify "$tag_ref^{commit}") || die "Release tag $release does not identify a commit."
     # A legacy helper could ignore the image ID and build from source.
     git grep -q -G -e "^release_install_contract=${release_install_contract}$" "$revision" -- deploy/common.sh \
@@ -119,16 +119,27 @@ if ! $configure_caddy; then
 fi
 
 configure_proxy apply
+https_ready() {
+    local body
+    body=$(curl --fail --silent --noproxy '*' --max-time 5 "$@") &&
+        [[ $body == '{"status":"ok"}' ]]
+}
+
 for domain in "${requested_domains[@]}"; do
     url="https://$domain/healthz"
     for (( attempt=1; attempt<=20; attempt++ )); do
-        if [[ $(curl --fail --silent --noproxy '*' --max-time 5 --resolve "$domain:443:127.0.0.1" "$url") == '{"status":"ok"}' ]]; then
+        if https_ready --resolve "$domain:443:127.0.0.1" "$url"; then
             break
         fi
         (( attempt < 20 )) || die "Local Caddy is not ready for $url. Check DNS, ports 80/443, and journalctl -u caddy."
         sleep 3
     done
-    [[ $(curl --fail --silent --show-error --noproxy '*' --max-time 5 "$url") == '{"status":"ok"}' ]] \
-        || die "Local Caddy is ready but public DNS or HTTPS failed at $url."
+    for (( attempt=1; attempt<=3; attempt++ )); do
+        if https_ready --show-error "$url"; then
+            break
+        fi
+        (( attempt < 3 )) || die "Local Caddy is ready but public DNS or HTTPS failed at $url."
+        sleep 2
+    done
     printf 'Local and public HTTPS are ready at %s\n' "$url"
 done
