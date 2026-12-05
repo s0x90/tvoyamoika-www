@@ -3,6 +3,7 @@
 ## Architecture
 
 - Express serves the Russian-language public site from EJS templates. Navigation, wash programs, locations, and FAQ work without JavaScript. Vue and Vuetify Material Design 3 are confined to `/admin`.
+- The homepage header and footer share section labels and destinations. Decorative header SVGs stay out of accessible link names. Stack the header icons within the existing link height when space is tight. Keep the links and hero location action visible with fallback fonts, enlarged browser text, and classic scrollbar gutters.
 - `shared/brand.js` owns the palette and identity shared with the public site and admin. `shared/catalog.js` owns the editable catalog fields and ordering limit.
 - SQLite stores locations and wash programs in the persistent Compose `content` volume. The public catalog reads published rows only. Starter programs describe common wash modes. Publish real addresses, hours, and tariffs only when supplied by the operator.
 - The version 3 content migration preserves operator entries with recognized standalone drying titles. A new «Сушка» entry starts as a draft when the catalog has no published programs.
