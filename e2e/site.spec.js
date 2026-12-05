@@ -462,6 +462,7 @@ test.describe('hero motion on desktop', () => {
       await expect(addressLinks.nth(index)).toHaveAccessibleName(`На карте: ${location.city}, ${address}`)
     }
     await expectLinkOverMedia(addresses, video)
+    await expectLinkOverMedia(map, video)
     const panelBox = await addresses.boundingBox()
     const mapBox = await map.boundingBox()
     expect(panelBox.y - mediaBox.y).toBeLessThan(32)
@@ -483,6 +484,7 @@ test.describe('hero motion on desktop', () => {
     const zoomedParams = new URL(await mapFrame.getAttribute('src')).searchParams
     expect(zoomedParams.get('pt')).toBe('55.798394,54.740482')
     expect(zoomedParams.get('ll')).toBe(zoomedParams.get('pt'))
+    expect(zoomedParams.get('z')).toBe('16')
     expect(Number(zoomedParams.get('z'))).toBeGreaterThan(Number(overviewParams.get('z')))
     expect(zoomedParams.get('scroll')).toBe('false')
     const locationMapLink = page.locator('#locations').getByRole('link', { name: `На карте: ${location.city}, ${location.address}` })

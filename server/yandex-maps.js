@@ -24,7 +24,10 @@ export function locationMapEmbedUrl(location) {
   const url = new URL(locationMapUrl(location))
   url.pathname = widgetPath
   if (url.searchParams.has('text')) url.searchParams.set('mode', 'search')
-  else url.searchParams.set('l', 'map')
+  else {
+    url.searchParams.set('z', '16')
+    url.searchParams.set('l', 'map')
+  }
   url.searchParams.set('scroll', 'false')
   return url.href
 }

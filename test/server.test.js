@@ -260,7 +260,7 @@ test('fits nearby pins across the antimeridian and serializes small coordinates 
   const detail = new URL(locationMapEmbedUrl(location))
   assert.equal(detail.searchParams.get('ll'), '179.99,0.0000001')
   assert.equal(detail.searchParams.get('pt'), '179.99,0.0000001')
-  assert.equal(detail.searchParams.get('z'), '17')
+  assert.equal(detail.searchParams.get('z'), '16')
   assert.equal(detail.searchParams.get('scroll'), 'false')
 })
 
