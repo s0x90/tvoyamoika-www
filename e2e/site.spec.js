@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { expect, test as base } from '@playwright/test'
-import { idempotencyHeader } from '../shared/admin-contract.js'
+import { adminRequestHeader, idempotencyHeader } from '../shared/admin-contract.js'
 import { brand } from '../shared/brand.js'
 import { credentials, location, startTestApp } from '../test/fixtures.js'
 
@@ -407,7 +408,17 @@ test.describe('hero motion on desktop', () => {
     await expect(video).toHaveAttribute('data-presented', '')
   })
 
-  test('autoplays once without network estimates and holds the last frame', async ({ page }) => {
+  test('autoplays once and fades in published addresses over the last frame', async ({ page, request }) => {
+    const assertNoPageErrors = checkPageErrors(page)
+    const headers = { [adminRequestHeader]: '1' }
+    await expect(await request.post('/admin/api/session', { headers, data: credentials })).toBeOK()
+    const publishedAddresses = [location.address, 'Тестовый переулок, 2']
+    for (const address of [...publishedAddresses, 'Адрес черновика']) {
+      await expect(await request.post('/admin/api/content/locations', {
+        headers: { ...headers, [idempotencyHeader]: randomUUID() },
+        data: { ...location, address, published: publishedAddresses.includes(address) },
+      })).toBeOK()
+    }
     await setConnection(page)
     await page.goto('/')
     const media = page.locator('[data-hero-media]')
@@ -419,10 +430,21 @@ test.describe('hero motion on desktop', () => {
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
     const stopButton = page.getByRole('button', { name: 'Остановить видео' })
     const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
+    const addresses = media.locator('[data-hero-addresses]')
+    await expect(addresses).toBeHidden()
+    const mediaBox = await media.boundingBox()
     await stopButton.focus()
     await letClipEnd(video)
     await expect(stopButton).toHaveCount(0)
     await expect(locationsLink).toBeFocused()
+    await expect(addresses).toHaveCSS('animation-name', 'hero-addresses-in')
+    await expect(addresses.getByRole('link')).toHaveText(publishedAddresses.map((address) => `${location.city}, ${address}`))
+    await expectLinkOverMedia(addresses, video)
+    expect(await media.boundingBox()).toEqual(mediaBox)
+    const mapLink = addresses.getByRole('link').first()
+    const locationMapLink = page.locator('#locations').getByRole('link', { name: `На карте: ${location.city}, ${location.address}` })
+    await expect(mapLink).toHaveAttribute('href', await locationMapLink.getAttribute('href'))
+    await mapLink.click({ trial: true })
 
     await locationsLink.click()
     await expect(page).toHaveURL(/#locations$/)
@@ -433,6 +455,7 @@ test.describe('hero motion on desktop', () => {
     await expect(video).toHaveAttribute('data-presented', '')
     expect(await video.evaluate((element) => element.duration - element.currentTime)).toBeCloseTo(0)
     await expect(page.getByText('Esc — остановить видео')).toHaveCount(0)
+    assertNoPageErrors()
   })
 
   test('holds the last frame when the startup deadline runs before the ended listener', async ({ page }) => {
