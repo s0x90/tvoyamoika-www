@@ -344,7 +344,7 @@ main:focus { outline: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(.hero-addresses, .hero-map):not([hidden]) { animation: hero-panel-in .9s cubic-bezier(.2, .65, .35, 1) both; }
+  :is(.hero-addresses, .hero-map):not([hidden]) { animation: hero-panel-in .25s cubic-bezier(.2, .65, .35, 1) both; }
 }
 
 .hero-addresses a, .hero-map h2 { scroll-margin-block-start: calc(var(--hero-panel-enter-offset) + .5rem); }

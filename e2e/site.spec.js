@@ -246,6 +246,10 @@ test.describe('hero motion on desktop', () => {
         const video = page.locator('[data-hero-video]')
         await expect(video).toHaveAttribute('src', new RegExp(`hero-${variant}\\.`))
         await expectClipToMatchPosterAspectRatio(video, page.locator('[data-hero-media] img'))
+        // Keep the rinse dissolve at about 8.2 seconds and limit the hold before the reveal.
+        const duration = await video.evaluate((clip) => clip.duration)
+        expect(duration).toBeGreaterThanOrEqual(8.2)
+        expect(duration).toBeLessThanOrEqual(8.5)
       })
     }
   })
@@ -447,6 +451,7 @@ test.describe('hero motion on desktop', () => {
     await expect(stopButton).toHaveCount(0)
     for (const panel of [addresses, map]) {
       await expect(panel).toHaveCSS('animation-name', 'hero-panel-in')
+      await expect(panel).toHaveCSS('animation-duration', '0.25s')
       await expect(panel).toHaveCSS('opacity', '1')
     }
     await expect(page.locator('[data-hero-map-frame]')).toHaveAttribute('src', /map-widget/)
