@@ -143,7 +143,7 @@ main:focus { outline: none; }
 .locations-media { position: absolute; z-index: -1; inset: 0 0 0 auto; overflow: hidden; }
 .hero-media img, .hero-media video, .locations-media img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 
-/* Keep the sign and the car's wheels inside the shared crop across the sequence. */
+/* Keep the whole car inside the shared crop across the sequence. */
 .hero-media :is(picture, video) {
   position: absolute;
   z-index: 0;
