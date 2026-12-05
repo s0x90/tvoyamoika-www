@@ -200,12 +200,11 @@ main:focus { outline: none; }
 }
 
 .hero-addresses {
-  --address-inset: clamp(.75rem, 3vw, 2rem);
   --address-padding: clamp(1rem, 2.4vw, 1.5rem);
   position: absolute;
   z-index: 3;
   inset-inline-end: calc((100% - var(--hero-frame-width)) / 2 + var(--gutter));
-  inset-block-end: var(--address-inset);
+  inset-block-start: .75rem;
   display: flex;
   flex-direction: column;
   inline-size: min(clamp(26rem, 36vw, 35rem), calc(var(--hero-frame-width) - 2 * var(--gutter)));
@@ -275,10 +274,7 @@ main:focus { outline: none; }
 }
 
 @media (max-width: 720px) {
-  .hero-addresses {
-    inset-block-end: -.75rem;
-    max-block-size: 72%;
-  }
+  .hero-addresses { max-block-size: 72%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

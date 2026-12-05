@@ -447,6 +447,9 @@ test.describe('hero motion on desktop', () => {
       await expect(addressLinks.nth(index)).toHaveAccessibleName(`На карте: ${location.city}, ${address}`)
     }
     await expectLinkOverMedia(addresses, video)
+    const panelBox = await addresses.boundingBox()
+    expect(panelBox.y - mediaBox.y).toBeLessThan(32)
+    expect(panelBox.x).toBeGreaterThan(mediaBox.x + mediaBox.width / 2)
     expect(await media.boundingBox()).toEqual(mediaBox)
     const mapLink = addressLinks.first()
     const locationMapLink = page.locator('#locations').getByRole('link', { name: `На карте: ${location.city}, ${location.address}` })
