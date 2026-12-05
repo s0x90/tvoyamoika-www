@@ -599,6 +599,8 @@ test.describe('hero motion on desktop', () => {
     const video = media.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('data-presented', '')
     await expect(video).toHaveAttribute('src', /hero-wide\./)
+    // The rinse dissolves into a still at about 8.2 seconds. Avoid a long hold before the reveal.
+    expect(await video.evaluate((clip) => clip.duration)).toBeLessThanOrEqual(8.5)
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
     const stopButton = page.getByRole('button', { name: 'Остановить видео' })
     const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
