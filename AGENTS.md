@@ -12,7 +12,11 @@
 
 ## Hero media
 
-- The opening is a responsive static picture. Mount future decorative motion inside `[data-hero-media]` within `[data-hero-stage]`. Keep the heading and location link in HTML. Match frame zero to the poster and retain a complete still layout for reduced motion and failed initialization.
+- The homepage opens with a responsive WebP still of the Audi. Keep the hero media inside `[data-hero-media]` within `[data-hero-stage]`, reserve its layout, and render the heading and «Найти мойку» in HTML. Match all three poster widths to the first frame and keep the poster available when motion is disabled or fails.
+- Keep the graphite plate and orange 24 mark aligned through the wash edit, with spray and foam passing over the plate. Preserve the silent 24 fps H.264 edit, matching crop, sRGB transfer metadata, and the short tail after the dissolve. Update both active video URLs and the responsive posters together in `server/views/home.ejs`. The hero uses 1080p on touch and slower connections, with UHD reserved for eligible desktops. The compact encode is retained outside the active selection.
+- `public/hero-motion.js` starts the lazy download when the hero is visible and the poster has painted or its request has failed. Keep the poster and byte progress visible while the complete clip downloads. Respect reduced motion, Save-Data, reported 2G, and autoplay refusal. Cancel a passive download when the hero leaves view and retry on return. Pause presented playback offscreen, hold the stopped or final frame, and restore the poster on Escape during visible playback.
+- `public/hero-clip.js` validates complete MP4 responses and checks the first 12 hexadecimal digits of SHA-256 against the video filename when SubtleCrypto is available. Keep cache reads bounded and writes independent of playback. Cache only complete verified clips, fall back to immutable HTTP caching, and retry a malformed HTTP response at most once with a fresh request.
+- Reveal the address list and map together when the visitor opens them from the loading poster, stops playback, or reaches the final frame. Opening them before playback keeps the poster visible and the download running in the background. Keep «Найти мойку» available whenever the panels are hidden, and move focus from a disappearing control to the first address or the fallback link.
 
 ## Repository tools
 
@@ -22,6 +26,7 @@
 
 - CI runs on `ubuntu-latest` for pull requests, pushes to `master`, and manual dispatch. It cancels only superseded PR runs so each master revision can finish CI. Workflow lint, application tests, and deployment regressions gate release images. The production dependency audit is advisory.
 - The release workflow publishes a single `linux/amd64` image to GHCR after successful push or dispatch CI for the exact tagged commit. Publishing and retention share a queue. Retention protects the five newest tagged versions independently of untagged manifests. Keep the published image a single-platform manifest so untagged manifests can be pruned safely.
+- Keep the version in `package.json` and the pin in `bootstrap.sh` aligned with each signed release tag. The bootstrap regression checks that both files select the same version.
 
 ## Deployment
 
