@@ -12,7 +12,7 @@
   <header class="site-header">
     <div class="rail header-inner">
       <%- include('parts/brand') %>
-      <nav class="header-nav" aria-label="Основная навигация"><%- include('parts/nav') %></nav>
+      <nav class="header-nav" aria-label="Основная навигация"><%- include('parts/nav', { showIcons: true }) %></nav>
       <a class="button account-link" href="<%= brand.accountUrl %>" hidden>Личный кабинет</a>
     </div>
   </header>

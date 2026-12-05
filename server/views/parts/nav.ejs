@@ -1,3 +1,7 @@
-<a href="/#programs">Программы</a>
-<a href="/#how-to">Как помыть</a>
-<a href="/#locations">Адреса</a>
+<% for (const { id, label, icon } of [
+  { id: 'programs', label: 'Программы', icon: 'grid' },
+  { id: 'how-to', label: 'Как помыть', icon: 'checklist' },
+  { id: 'locations', label: 'Адреса', icon: 'pin' },
+]) { %>
+  <a href="/#<%= id %>"><% if (locals.showIcons) { %><%- include('icon', { name: icon }) %><% } %><%= label %></a>
+<% } %>

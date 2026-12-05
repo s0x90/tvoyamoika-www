@@ -72,6 +72,27 @@ async function expectClipToMatchPosterAspectRatio(video, poster) {
 test.describe('public site without JavaScript', () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+  test('keeps header icons and links on one row at 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 })
+    await page.goto('/')
+    await page.evaluate(() => document.fonts.ready)
+
+    const nav = page.getByRole('navigation', { name: 'Основная навигация' })
+    const programs = nav.getByRole('link', { name: 'Программы', exact: true })
+    const instructions = nav.getByRole('link', { name: 'Как помыть', exact: true })
+    const locations = nav.getByRole('link', { name: 'Адреса', exact: true })
+    const row = (await programs.boundingBox()).y
+    for (const link of [programs, instructions, locations]) {
+      await expect(link).toBeInViewport({ ratio: 1 })
+      await expect(link.locator('svg[aria-hidden="true"]')).toBeVisible()
+      expect((await link.boundingBox()).y).toBe(row)
+    }
+
+    await locations.press('Enter')
+    await expect(page).toHaveURL(/#locations$/)
+    await expect(page.locator('#locations')).toBeInViewport()
+  })
+
   test('renders the homepage, jumps to locations and expands the FAQ', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Твоя Мойка/)
