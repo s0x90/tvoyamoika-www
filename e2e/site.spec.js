@@ -24,6 +24,9 @@ function checkPageErrors(page) {
   return () => expect(errors).toEqual([])
 }
 
+const clipUrl = /\/hero-(wide|compact|uhd)\.[^/]+\.mp4$/
+const downloadedClip = /^blob:/
+
 async function signIn(page) {
   await page.getByLabel('Логин').fill(credentials.username)
   await page.getByLabel('Пароль').fill(credentials.password)
@@ -205,12 +208,13 @@ async function setConnection(page, settings = null) {
 test.describe('hero motion on touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('autoplays the compact clip and keeps the stop and location actions tappable', async ({ page }) => {
-    await setConnection(page, { effectiveType: '4g', downlink: 1.6, rtt: 180 })
+  test('autoplays the high-quality clip on a slow touch connection and keeps both actions tappable', async ({ page }) => {
+    await setConnection(page, { effectiveType: '3g', downlink: 1.6, rtt: 180 })
+    const clip = page.waitForRequest(clipUrl)
     await page.goto('/')
     const stage = page.locator('[data-hero-stage]')
     const video = stage.locator('[data-hero-video]')
-    await expect(video).toHaveAttribute('src', /hero-compact\./)
+    expect((await clip).url()).toMatch(/hero-wide\./)
     await expectClipToMatchPosterAspectRatio(video, stage.locator('[data-hero-media] img'))
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
     const stopButton = stage.getByRole('button', { name: 'Остановить видео' })
@@ -233,18 +237,17 @@ test.describe('hero motion on desktop', () => {
     // WebKit's default Mac key mode uses Option to tab through clickable items.
     await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab')
   }
-  const clipUrl = /\/hero-(wide|compact|uhd)\.[^/]+\.mp4$/
-
   test.describe('on a high-density desktop', () => {
     test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 })
 
-    for (const [downlink, variant] of [[10, 'uhd'], [5, 'wide'], [2.5, 'compact'], [0, 'wide'], [null, 'wide']]) {
+    for (const [downlink, variant] of [[10, 'uhd'], [5, 'wide'], [2.5, 'wide'], [0, 'wide'], [null, 'wide']]) {
       const estimate = downlink === null ? 'no network estimate' : `a ${downlink} Mbps estimate`
       test(`loads the ${variant} clip with ${estimate}`, async ({ page }) => {
         await setConnection(page, downlink === null ? null : { downlink, effectiveType: '4g' })
+        const clip = page.waitForRequest(clipUrl)
         await page.goto('/')
         const video = page.locator('[data-hero-video]')
-        await expect(video).toHaveAttribute('src', new RegExp(`hero-${variant}\\.`))
+        expect((await clip).url()).toMatch(new RegExp(`hero-${variant}\\.`))
         await expectClipToMatchPosterAspectRatio(video, page.locator('[data-hero-media] img'))
         // Keep the rinse dissolve at about 8.2 seconds and limit the hold before the reveal.
         const duration = await video.evaluate((clip) => clip.duration)
@@ -334,9 +337,10 @@ test.describe('hero motion on desktop', () => {
       try {
         await page.goto('/', { waitUntil: 'domcontentloaded' })
         await clipRequested.promise
-        await expect(video).toHaveAttribute('src')
-        await expect(video).not.toHaveAttribute('data-presented')
+        const progress = page.getByRole('progressbar', { name: 'Загрузка видео' })
+        await expect(progress).toBeVisible()
         await changePolicy(page, blocked)
+        await expect(progress).toBeHidden()
         await expect(video).not.toHaveAttribute('src')
       } finally {
         releaseClip.resolve()
@@ -364,7 +368,7 @@ test.describe('hero motion on desktop', () => {
       await changePolicy(page, blocked)
       await page.evaluate(() => window.policyChanged.then(() => undefined))
       await expect(video).toHaveJSProperty('ended', true)
-      await expect(video).toHaveAttribute('src', clipUrl)
+      await expect(video).toHaveAttribute('src', downloadedClip)
       await expect(video).toHaveAttribute('data-presented', '')
     })
   }
@@ -423,6 +427,81 @@ test.describe('hero motion on desktop', () => {
     await page.route('https://yandex.ru/map-widget/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Map' }))
   }
 
+  test('shows download progress and reveals the map while the high-quality clip finishes loading', async ({ page, request }) => {
+    const assertNoPageErrors = checkPageErrors(page)
+    await publishMappedWash(page, request)
+    await setConnection(page, { effectiveType: '3g', downlink: 0.6 })
+    await page.addInitScript(() => {
+      const release = new Promise((resolve) => { window.releaseHeroDownload = resolve })
+      const fetchClip = window.fetch
+      window.fetch = async (url, options) => {
+        const response = await fetchClip(url, options)
+        const clip = new Uint8Array(await response.arrayBuffer())
+        const halfway = Math.floor(clip.byteLength / 2)
+        const stream = new ReadableStream({
+          async start(controller) {
+            controller.enqueue(clip.subarray(0, halfway))
+            await release
+            controller.enqueue(clip.subarray(halfway))
+            controller.close()
+          },
+        })
+        return new Response(stream, { headers: response.headers })
+      }
+    })
+
+    await page.goto('/')
+    await expect(page).toHaveTitle(/Твоя Мойка/)
+    const stage = page.locator('[data-hero-stage]')
+    const video = stage.locator('[data-hero-video]')
+    const progress = stage.getByRole('progressbar', { name: 'Загрузка видео' })
+    const showLocations = stage.getByRole('button', { name: 'Показать адреса моек' })
+    const addresses = stage.getByRole('navigation', { name: 'Адреса моек' })
+    const map = stage.getByRole('region', { name: 'Карта моек' })
+    await expect.poll(() => progress.evaluate((element) => element.value)).toBeCloseTo(0.5)
+    await expect(stage.locator('picture img')).toBeVisible()
+    await expect(video).not.toHaveAttribute('src')
+    await expect(map).toBeHidden()
+    await showLocations.focus()
+    await showLocations.press('Enter')
+    await expect(addresses.getByRole('link').first()).toBeFocused()
+    await expect(map).toBeVisible()
+    await expect(progress).toBeVisible()
+    await page.evaluate(() => window.releaseHeroDownload())
+    await expect(progress).toBeHidden()
+    await expect(stage.locator('[data-hero-progress]')).toHaveJSProperty('value', 1)
+    await expect(video).not.toHaveAttribute('src')
+    await expect(addresses).toBeVisible()
+    await expect(map).toBeVisible()
+    assertNoPageErrors()
+  })
+
+  test('reuses the completed clip on a normal reload without transferring video bytes', async ({ playwright, browserName, baseURL }) => {
+    // WebKit's private browsing contexts discard Cache Storage entries on reload.
+    const context = await playwright[browserName].launchPersistentContext('', { baseURL })
+    try {
+      const [page] = context.pages()
+      await setConnection(page)
+      const video = page.locator('[data-hero-video]')
+      const transferredBytes = () => page.evaluate(() =>
+        performance.getEntriesByType('resource')
+          .filter((entry) => entry.initiatorType === 'fetch' && entry.name.endsWith('.mp4'))
+          .map((entry) => entry.transferSize))
+
+      await page.goto('/')
+      await expect(video).toHaveAttribute('data-presented', '')
+      const firstLoad = await transferredBytes()
+      expect(firstLoad).toHaveLength(1)
+      expect(firstLoad[0]).toBeGreaterThan(0)
+
+      await page.reload()
+      await expect(video).toHaveAttribute('data-presented', '')
+      expect((await transferredBytes()).every((size) => size === 0)).toBe(true)
+    } finally {
+      await context.close()
+    }
+  })
+
   test('holds the clicked frame while the addresses and map fade in, then falls back on a media error', async ({ page, request }) => {
     const assertNoPageErrors = checkPageErrors(page)
     await publishMappedWash(page, request)
@@ -460,7 +539,7 @@ test.describe('hero motion on desktop', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.evaluate(() => window.scrollTo(0, 0))
     await expect(video).toBeInViewport()
-    await expect(video).toHaveAttribute('src', clipUrl)
+    await expect(video).toHaveAttribute('src', downloadedClip)
     await expect(video).toHaveAttribute('data-presented', '')
     expect(await video.evaluate((clip) => clip.currentTime)).toBeCloseTo(clickedAt, 1)
 
@@ -602,7 +681,7 @@ test.describe('hero motion on desktop', () => {
     await expect(media).toHaveCSS('width', `${page.viewportSize().width}px`)
     const video = media.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('data-presented', '')
-    await expect(video).toHaveAttribute('src', /hero-wide\./)
+    await expect(video).toHaveAttribute('src', downloadedClip)
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
     const stopButton = page.getByRole('button', { name: 'Остановить видео' })
     const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
@@ -774,7 +853,7 @@ test.describe('hero motion on desktop', () => {
     await expect(video).not.toHaveAttribute('data-presented')
     await letClipEnd(video)
     await expect(video).toHaveAttribute('data-deadline-ran', '')
-    await expect(video).toHaveAttribute('src', clipUrl)
+    await expect(video).toHaveAttribute('src', downloadedClip)
     await expect(video).toHaveAttribute('data-presented', '')
     await expect(page.getByRole('button', { name: 'Остановить видео' })).toHaveCount(0)
   })
@@ -904,9 +983,12 @@ test.describe('hero motion on desktop', () => {
     const video = page.locator('[data-hero-video]')
     try {
       await page.goto('/', { waitUntil: 'domcontentloaded' })
-      await expect(video).toHaveAttribute('src')
+      const progress = page.getByRole('progressbar', { name: 'Загрузка видео' })
+      await expect(progress).toBeVisible()
       await expect(video).not.toHaveAttribute('autoplay')
-      await page.clock.fastForward(700)
+      await page.clock.fastForward(9000)
+      await expect(progress).toBeVisible()
+      await expect(video).not.toHaveAttribute('src')
       await expect(video).not.toHaveAttribute('data-played-before-metadata')
     } finally {
       releaseClip.resolve()
@@ -952,18 +1034,15 @@ test.describe('hero motion on desktop', () => {
     await page.route((url) => url.pathname === '/', async (route) => {
       const response = await route.fetch()
       const body = (await response.text()).replaceAll(
-        /data-(compact|wide|uhd)-src="[^"]+"/g, 'data-$1-src="/missing-hero-clip.mp4"',
+        /data-(wide|uhd)-src="[^"]+"/g, 'data-$1-src="/missing-hero-clip.mp4"',
       )
       await route.fulfill({ response, body })
     })
-    await page.addInitScript(() => {
-      document.addEventListener('error', (event) => {
-        if (event.target.matches?.('[data-hero-video]')) event.target.setAttribute('data-media-failed', '')
-      }, true)
-    })
+    const failedClip = page.waitForResponse('**/missing-hero-clip.mp4')
     await page.goto('/')
     const video = page.locator('[data-hero-video]')
-    await expect(video).toHaveAttribute('data-media-failed', '')
+    expect((await failedClip).status()).toBe(404)
+    await expect(page.getByRole('progressbar', { name: 'Загрузка видео' })).toBeHidden()
     await expect(video).not.toHaveAttribute('src')
     await expect(page.locator('[data-hero-media] img')).toBeVisible()
 

@@ -164,6 +164,17 @@ main:focus { outline: none; }
 .hero-media :is(img, video) { object-position: center 45%; }
 .hero-media video[data-presented] { z-index: 2; }
 
+.hero-progress {
+  position: absolute;
+  z-index: 4;
+  inset-inline: 0;
+  inset-block-end: 0;
+  inline-size: var(--hero-frame-width);
+  block-size: .5rem;
+  margin-inline: auto;
+  accent-color: var(--wash-brand);
+}
+
 @media (min-width: 64rem) {
   .hero { --hero-framing-height: calc(100vw / var(--hero-frame-ratio)); }
 }

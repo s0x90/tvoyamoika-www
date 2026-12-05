@@ -63,7 +63,7 @@ test('serves the public homepage, shared palette, static assets, and HTML 404', 
   assert.match(favicon.headers.get('cache-control'), /max-age=3600/)
   await favicon.arrayBuffer()
 
-  for (const variant of ['wide', 'compact']) {
+  for (const variant of ['wide', 'uhd']) {
     const source = html.match(new RegExp(`data-${variant}-src="(/static/media/hero-${variant}\\.[a-f0-9]{12}\\.mp4)"`))
     assert.ok(source, `homepage references the ${variant} hero clip`)
     const [, videoPath] = source
