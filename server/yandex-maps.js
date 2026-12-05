@@ -2,6 +2,7 @@ import { parseCoordinates } from '../shared/catalog.js'
 
 export const yandexMapsOrigin = 'https://yandex.ru'
 
+const widgetPath = '/map-widget/v1/'
 const maxWidgetUrlLength = 2048
 const decimal = (value) => value.toFixed(12).replace(/\.?0+$/, '')
 const marker = ({ longitude, latitude }) => `${decimal(longitude)},${decimal(latitude)}`
@@ -16,6 +17,15 @@ export function locationMapUrl({ city, address, coordinates }) {
   } else {
     url.searchParams.set('text', `${city}, ${address}`)
   }
+  return url.href
+}
+
+export function locationMapEmbedUrl(location) {
+  const url = new URL(locationMapUrl(location))
+  url.pathname = widgetPath
+  if (url.searchParams.has('text')) url.searchParams.set('mode', 'search')
+  else url.searchParams.set('l', 'map')
+  url.searchParams.set('scroll', 'false')
   return url.href
 }
 
@@ -42,7 +52,7 @@ function longitudeBounds(points) {
 }
 
 export function locationsMapEmbedUrl(locations) {
-  const url = new URL('/map-widget/v1/', yandexMapsOrigin)
+  const url = new URL(widgetPath, yandexMapsOrigin)
   url.search = 'll=&z=&l=map&pt=&scroll=false'
   let urlLength = url.href.length
   const markers = new Map()

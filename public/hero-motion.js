@@ -1,9 +1,12 @@
+import { connectHeroMap } from './hero-map.js?v=1'
+
 const stage = document.querySelector('[data-hero-stage]')
 const poster = stage.querySelector('picture img')
 const video = stage.querySelector('[data-hero-video]')
 const stopButton = stage.querySelector('[data-hero-stop]')
 const locationsLink = stage.querySelector('[data-hero-locations]')
 const addresses = stage.querySelector('[data-hero-addresses]')
+const showMap = connectHeroMap(stage, addresses)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
@@ -38,6 +41,7 @@ function updateControls() {
   }
   stopButton.hidden = hideStop
   locationsLink.toggleAttribute('data-addresses-visible', showAddresses)
+  showMap?.(showAddresses)
 }
 
 function stop({ interrupted = false } = {}) {

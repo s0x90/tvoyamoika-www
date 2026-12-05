@@ -5,7 +5,7 @@
     title: brand.name + ' — мойка самообслуживания',
     description: 'Программы мойки, пошаговая инструкция и адреса моек самообслуживания «Твоя Мойка».'
   }) %>
-  <script type="module" src="/static/hero-motion.js?v=18"></script>
+  <script type="module" src="/static/hero-motion.js?v=19"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
@@ -38,18 +38,30 @@
               </h2>
               <ul role="list">
                 <% for (const location of locations) { %>
-                  <li><a href="<%= locationMapUrl(location) %>" aria-label="На карте: <%= location.city %>, <%= location.address %>">
+                  <li><a href="<%= locationMapUrl(location) %>" data-map-src="<%= locationMapEmbedUrl(location) %>" aria-controls="hero-map" aria-label="На карте: <%= location.city %>, <%= location.address %>">
                     <span>
                       <strong><%= location.address %></strong>
                       <span class="hero-address-city"><%= location.city %></span>
                     </span>
-                    <%- include('parts/icon', { name: 'diagonal' }) %>
+                    <%- include('parts/icon', { name: 'pin' }) %>
                   </a></li>
                 <% } %>
               </ul>
             </nav>
           <% } %>
         </div>
+        <% if (locations.length) { %>
+          <section class="hero-map" id="hero-map" data-hero-map data-overview-src="<%= mapEmbedUrl ?? '' %>" aria-labelledby="hero-map-title" hidden>
+            <header class="hero-map-header">
+              <h2 id="hero-map-title">Карта моек</h2>
+              <div class="hero-map-actions">
+                <button type="button" class="button" data-hero-map-overview hidden>Все мойки</button>
+                <a class="button" data-hero-map-link aria-label="Открыть в Яндекс Картах" hidden><%- include('parts/icon', { name: 'diagonal' }) %></a>
+              </div>
+            </header>
+            <iframe title="Мойки на Яндекс Картах" data-hero-map-frame></iframe>
+          </section>
+        <% } %>
         <div class="rail hero-actions">
           <h1 class="sr-only" id="hero-title"><%= brand.name %></h1>
           <a class="button button-primary" href="#locations" data-hero-locations>Найти мойку <%- include('parts/icon', { name: 'arrow' }) %></a>

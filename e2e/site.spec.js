@@ -408,17 +408,22 @@ test.describe('hero motion on desktop', () => {
     await expect(video).toHaveAttribute('data-presented', '')
   })
 
-  test('autoplays once and fades in published addresses over the last frame', async ({ page, request }) => {
+  test('reveals the addresses and map after playback, then zooms to a selected wash', async ({ page, request }) => {
     const assertNoPageErrors = checkPageErrors(page)
     const headers = { [adminRequestHeader]: '1' }
     await expect(await request.post('/admin/api/session', { headers, data: credentials })).toBeOK()
-    const publishedAddresses = [location.address, 'Тестовый переулок, 2']
-    for (const address of [...publishedAddresses, 'Адрес черновика']) {
+    const publishedLocations = [
+      { address: location.address, coordinates: '54.740482, 55.798394' },
+      { address: 'Тестовый переулок, 2', coordinates: '54.71, 55.94' },
+      { address: 'Тестовый проспект, 3' },
+    ]
+    for (const entry of [...publishedLocations, { address: 'Адрес черновика', coordinates: '54.63, 55.91', published: false }]) {
       await expect(await request.post('/admin/api/content/locations', {
         headers: { ...headers, [idempotencyHeader]: randomUUID() },
-        data: { ...location, address, published: publishedAddresses.includes(address) },
+        data: { ...location, published: true, ...entry },
       })).toBeOK()
     }
+    await page.route('https://yandex.ru/map-widget/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p>Карта</p>' }))
     await setConnection(page)
     await page.goto('/')
     const media = page.locator('[data-hero-media]')
@@ -431,8 +436,12 @@ test.describe('hero motion on desktop', () => {
     const stopButton = page.getByRole('button', { name: 'Остановить видео' })
     const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
     const addresses = media.locator('[data-hero-addresses]')
+    const map = page.getByRole('region', { name: 'Карта моек' })
+    const mapFrame = page.locator('[data-hero-map-frame]')
     await expect(locationsLink).toBeVisible()
     await expect(addresses).toBeHidden()
+    await expect(map).toBeHidden()
+    await expect(mapFrame).not.toHaveAttribute('src')
     const stage = page.locator('[data-hero-stage]')
     const stageBox = await stage.boundingBox()
     const mediaBox = await media.boundingBox()
@@ -440,30 +449,57 @@ test.describe('hero motion on desktop', () => {
     await letClipEnd(video)
     await expect(stopButton).toHaveCount(0)
     await expect(locationsLink).toBeHidden()
-    await expect(addresses).toHaveCSS('animation-name', 'hero-addresses-in')
+    await expect(addresses).toHaveCSS('animation-name', 'hero-panel-in')
+    await expect(map).toHaveCSS('animation-name', 'hero-panel-in')
     const keyframes = await addresses.evaluate((panel) => panel.getAnimations()[0].effect.getKeyframes())
     expect(keyframes.map(({ opacity }) => opacity)).toEqual(['0', '1'])
     await expect(addresses).toHaveCSS('opacity', '1')
+    await expect(map).toHaveCSS('opacity', '1')
+    await expect(mapFrame.contentFrame().getByText('Карта')).toBeVisible()
     const addressLinks = addresses.getByRole('link')
-    await expect(addressLinks).toHaveCount(publishedAddresses.length)
-    for (const [index, address] of publishedAddresses.entries()) {
+    await expect(addressLinks).toHaveCount(publishedLocations.length)
+    for (const [index, { address }] of publishedLocations.entries()) {
       await expect(addressLinks.nth(index)).toHaveAccessibleName(`На карте: ${location.city}, ${address}`)
     }
     await expectLinkOverMedia(addresses, video)
     const panelBox = await addresses.boundingBox()
+    const mapBox = await map.boundingBox()
     expect(panelBox.y - mediaBox.y).toBeLessThan(32)
     expect(panelBox.x).toBeGreaterThan(mediaBox.x + mediaBox.width / 2)
+    expect(mapBox.y).toBe(panelBox.y)
+    expect(mapBox.x + mapBox.width).toBeLessThan(panelBox.x)
     expect(await media.boundingBox()).toEqual(mediaBox)
     expect(await stage.boundingBox()).toEqual(stageBox)
     const mapLink = addressLinks.first()
     await expect(mapLink).toBeFocused()
+    const overview = await mapFrame.getAttribute('src')
+    const overviewParams = new URL(overview).searchParams
+    expect(overviewParams.get('pt')).toBe('55.798394,54.740482~55.94,54.71')
+    expect(overviewParams.get('scroll')).toBe('false')
+    const home = page.url()
+    await page.keyboard.press('Enter')
+    await expect(mapLink).toHaveAttribute('aria-current', 'location')
+    await expect(page).toHaveURL(home)
+    const zoomedParams = new URL(await mapFrame.getAttribute('src')).searchParams
+    expect(zoomedParams.get('pt')).toBe('55.798394,54.740482')
+    expect(zoomedParams.get('ll')).toBe(zoomedParams.get('pt'))
+    expect(Number(zoomedParams.get('z'))).toBeGreaterThan(Number(overviewParams.get('z')))
+    expect(zoomedParams.get('scroll')).toBe('false')
     const locationMapLink = page.locator('#locations').getByRole('link', { name: `На карте: ${location.city}, ${location.address}` })
-    await expect(mapLink).toHaveAttribute('href', await locationMapLink.getAttribute('href'))
-    await mapLink.click({ trial: true })
+    await expect(map.getByRole('link', { name: 'Открыть в Яндекс Картах' })).toHaveAttribute('href', await locationMapLink.getAttribute('href'))
+    await addressLinks.last().click()
+    const searchParams = new URL(await mapFrame.getAttribute('src')).searchParams
+    expect(searchParams.get('mode')).toBe('search')
+    expect(searchParams.get('text')).toBe(`${location.city}, ${publishedLocations.at(-1).address}`)
+    await expect(mapLink).not.toHaveAttribute('aria-current')
+    await map.getByRole('button', { name: 'Все мойки' }).click()
+    await expect(mapFrame).toHaveAttribute('src', overview)
+    await expect(addressLinks.last()).toBeFocused()
 
     const viewport = page.viewportSize()
     await page.setViewportSize({ width: 390, height: 260 })
     await expect(addresses).toBeHidden()
+    await expect(map).toBeHidden()
     await expect(locationsLink).toBeVisible()
     await locationsLink.focus()
     await page.setViewportSize(viewport)
