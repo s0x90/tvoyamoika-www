@@ -28,10 +28,16 @@ const visible = () => inView && hasMediaArea && !document.hidden
 const posterReady = () => poster.complete &&
   (!poster.naturalWidth || (paintedPoster && paintedPoster === poster.currentSrc))
 
-function updateStopButton() {
-  const hidden = !hasMediaArea || video.ended || !video.hasAttribute('data-presented')
-  if (hidden && document.activeElement === stopButton) locationsLink.focus({ preventScroll: true })
-  stopButton.hidden = hidden
+function updateControls() {
+  const hideStop = !hasMediaArea || video.ended || !video.hasAttribute('data-presented')
+  const showAddresses = Boolean(addresses && !addresses.hidden && addresses.offsetHeight)
+  const focused = document.activeElement
+  if ((hideStop && focused === stopButton) || (showAddresses && focused === locationsLink)) {
+    const target = showAddresses ? addresses.querySelector('a') : locationsLink
+    target.focus({ preventScroll: true })
+  }
+  stopButton.hidden = hideStop
+  locationsLink.toggleAttribute('data-addresses-visible', showAddresses)
 }
 
 function stop({ interrupted = false } = {}) {
@@ -42,7 +48,7 @@ function stop({ interrupted = false } = {}) {
   clearTimeout(deadline)
   video.pause()
   video.removeAttribute('data-presented')
-  updateStopButton()
+  updateControls()
   video.removeAttribute('src')
   video.load()
 }
@@ -137,7 +143,7 @@ video.addEventListener('timeupdate', () => {
   if (!attempt || !visible() || video.paused || video.currentTime === 0 ||
       video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.hasAttribute('data-presented')) return
   video.setAttribute('data-presented', '')
-  updateStopButton()
+  updateControls()
   if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(attempt)
 })
 video.addEventListener('waiting', () => {
@@ -148,8 +154,8 @@ video.addEventListener('ended', () => {
     clearDeadline(attempt)
     if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) video.setAttribute('data-presented', '')
   }
-  updateStopButton()
   if (addresses && video.ended) addresses.hidden = false
+  updateControls()
 })
 video.addEventListener('error', () => {
   if (video.error) stop()
@@ -173,7 +179,7 @@ new IntersectionObserver((entries) => {
 new ResizeObserver(([entry]) => {
   const { width, height } = entry.contentRect
   hasMediaArea = width > 0 && height > 0
-  updateStopButton()
+  updateControls()
   updatePlayback()
 }).observe(video)
 updatePlayback()
