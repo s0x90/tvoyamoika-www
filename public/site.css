@@ -117,7 +117,9 @@ main:focus { outline: none; }
 
 .hero {
   --hero-panel-inset: .75rem;
-  --hero-panel-width: clamp(26rem, 36vw, 35rem);
+  --hero-addresses-preferred-width: clamp(26rem, 36vw, 35rem);
+  --hero-addresses-width: min(var(--hero-addresses-preferred-width), calc(var(--hero-frame-width) - 2 * var(--gutter)));
+  --hero-map-max-height: 32rem;
   --hero-viewport-height: 100vh;
   --hero-stop-label-height: 2rem;
   --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space) - var(--hero-stop-label-height) - var(--primary-action-min-height) - 1rem);
@@ -220,7 +222,7 @@ main:focus { outline: none; }
   z-index: 3;
   inset-inline-end: calc((100% - var(--hero-frame-width)) / 2 + var(--gutter));
   inset-block-start: var(--hero-panel-inset);
-  inline-size: min(var(--hero-panel-width), calc(var(--hero-frame-width) - 2 * var(--gutter)));
+  inline-size: var(--hero-addresses-width);
   max-block-size: min(24rem, max(7.5rem, 60%));
   pointer-events: auto;
 }
@@ -283,7 +285,7 @@ main:focus { outline: none; }
 
 .hero-map {
   inline-size: min(var(--rail), calc(100% - 2 * var(--gutter)));
-  block-size: clamp(18rem, 55vw, 24rem);
+  block-size: clamp(22rem, 65vw, var(--hero-map-max-height));
   margin: var(--hero-panel-inset) auto 0;
 }
 
@@ -315,8 +317,8 @@ main:focus { outline: none; }
 .hero-map iframe { display: block; flex: 1; inline-size: 100%; min-block-size: 0; border: 0; background: var(--wash-surface); }
 
 @media (min-width: 57rem) and (min-height: 40rem) {
-  .hero-addresses, .hero-map {
-    inline-size: min(var(--hero-panel-width), calc(var(--hero-frame-width) / 2 - var(--gutter) - var(--hero-panel-inset)));
+  .hero {
+    --hero-addresses-width: min(var(--hero-addresses-preferred-width), calc(var(--hero-frame-width) / 2 - var(--gutter) - var(--hero-panel-inset)));
   }
 
   .hero-map {
@@ -324,7 +326,8 @@ main:focus { outline: none; }
     z-index: 3;
     inset-inline-start: calc((100% - var(--hero-frame-width)) / 2 + var(--gutter));
     inset-block-start: var(--hero-panel-inset);
-    block-size: min(24rem, calc(var(--hero-media-height) - 2 * var(--hero-panel-inset)));
+    inline-size: min(46vw, 48rem, calc(var(--hero-frame-width) - var(--hero-addresses-width) - 2 * var(--gutter) - 2 * var(--hero-panel-inset)));
+    block-size: min(var(--hero-map-max-height), calc(var(--hero-media-height) - 2 * var(--hero-panel-inset)));
     margin: 0;
   }
 }
