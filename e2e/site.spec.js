@@ -53,6 +53,18 @@ async function expectLinkBelowMedia(link, media) {
   expect((await link.boundingBox()).y).toBeGreaterThanOrEqual(mediaBox.y + mediaBox.height)
 }
 
+async function expectClipToMatchPosterAspectRatio(video, poster) {
+  await expect(video).toHaveAttribute('data-presented', '')
+  const { width, height } = await poster.evaluate((image) => ({
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+  }))
+  expect(height).toBeGreaterThan(0)
+  const clipAspectRatio = await video.evaluate((clip) => clip.videoWidth / clip.videoHeight)
+  // Responsive images expose integer, density-corrected intrinsic dimensions.
+  expect(Math.abs(width - height * clipAspectRatio)).toBeLessThanOrEqual(1)
+}
+
 test.describe('public site without JavaScript', () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
@@ -94,7 +106,7 @@ test.describe('public site without JavaScript', () => {
     { width: 390, height: 844, isMobile: true, fullBleed: true, linkBelow: true },
     { width: 390, height: 260, isMobile: true, fullBleed: false, linkBelow: true },
   ]) {
-    test(`keeps the sign and car in the hero frame at ${width} × ${height}`, async ({ browser, baseURL }) => {
+    test(`keeps the whole car in the hero frame at ${width} × ${height}`, async ({ browser, baseURL }) => {
       const page = await browser.newPage({
         baseURL, javaScriptEnabled: false, viewport: { width, height }, isMobile, hasTouch: isMobile,
       })
@@ -107,10 +119,13 @@ test.describe('public site without JavaScript', () => {
           await image.decode()
           const { x, width, height } = image.getBoundingClientRect()
           const { objectFit, objectPosition } = getComputedStyle(image)
-          const [, verticalPosition] = objectPosition.split(' ')
-          const visibleHeight = Math.min(1, height * image.naturalWidth / (width * image.naturalHeight))
-          const top = (1 - visibleHeight) * parseFloat(verticalPosition) / 100
-          return { x, width, top, bottom: top + visibleHeight, objectFit, objectPosition }
+          const [horizontalPosition, verticalPosition] = objectPosition.split(' ').map(value => parseFloat(value) / 100)
+          const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
+          const visibleWidth = width / (scale * image.naturalWidth)
+          const visibleHeight = height / (scale * image.naturalHeight)
+          const left = (1 - visibleWidth) * horizontalPosition
+          const top = (1 - visibleHeight) * verticalPosition
+          return { x, width, left, right: left + visibleWidth, top, bottom: top + visibleHeight, objectFit, objectPosition }
         })
 
         const video = media.locator('video')
@@ -126,9 +141,12 @@ test.describe('public site without JavaScript', () => {
           expect(visibleFrame.width).toBeLessThan(width)
           expect(visibleFrame.x + visibleFrame.width / 2).toBeCloseTo(width / 2, 1)
         }
-        // The sign just before the wash and the lowest tire during it bound the crop at 640 × 360.
-        expect(visibleFrame.top).toBeLessThanOrEqual(35 / 360)
-        expect(visibleFrame.bottom).toBeGreaterThanOrEqual(315 / 360)
+        // Car silhouette at 640 × 360, with clearance for the roof, tires and bumpers
+        // in the opening poster, the rinse encodes and the final held frame.
+        expect(visibleFrame.left).toBeLessThanOrEqual(52 / 640)
+        expect(visibleFrame.right).toBeGreaterThanOrEqual(590 / 640)
+        expect(visibleFrame.top).toBeLessThanOrEqual(85 / 360)
+        expect(visibleFrame.bottom).toBeGreaterThanOrEqual(318 / 360)
 
         const link = hero.getByRole('link', { name: 'Найти мойку' })
         if (linkBelow) {
@@ -192,7 +210,7 @@ test.describe('hero motion on touch', () => {
     const stage = page.locator('[data-hero-stage]')
     const video = stage.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('src', /hero-compact\./)
-    await expect(video).toHaveAttribute('data-presented', '')
+    await expectClipToMatchPosterAspectRatio(video, stage.locator('[data-hero-media] img'))
     await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0.1)
     const stopButton = stage.getByRole('button', { name: 'Остановить видео' })
     const locationsLink = stage.getByRole('link', { name: 'Найти мойку' })
@@ -213,7 +231,22 @@ test.describe('hero motion on desktop', () => {
     // WebKit's default Mac key mode uses Option to tab through clickable items.
     await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab')
   }
-  const clipUrl = /\/hero-(wide|compact)\.[^/]+\.mp4$/
+  const clipUrl = /\/hero-(wide|compact|uhd)\.[^/]+\.mp4$/
+
+  test.describe('on a high-density desktop', () => {
+    test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 })
+
+    for (const [downlink, variant] of [[10, 'uhd'], [5, 'wide'], [2.5, 'compact'], [0, 'wide'], [null, 'wide']]) {
+      const estimate = downlink === null ? 'no network estimate' : `a ${downlink} Mbps estimate`
+      test(`loads the ${variant} clip with ${estimate}`, async ({ page }) => {
+        await setConnection(page, downlink === null ? null : { downlink, effectiveType: '4g' })
+        await page.goto('/')
+        const video = page.locator('[data-hero-video]')
+        await expect(video).toHaveAttribute('src', new RegExp(`hero-${variant}\\.`))
+        await expectClipToMatchPosterAspectRatio(video, page.locator('[data-hero-media] img'))
+      })
+    }
+  })
 
   async function letClipEnd(video) {
     await video.evaluate((element) => new Promise((resolve) => {
@@ -607,7 +640,7 @@ test.describe('hero motion on desktop', () => {
     await page.route((url) => url.pathname === '/', async (route) => {
       const response = await route.fetch()
       const body = (await response.text()).replaceAll(
-        /data-(compact|wide)-src="[^"]+"/g, 'data-$1-src="/missing-hero-clip.mp4"',
+        /data-(compact|wide|uhd)-src="[^"]+"/g, 'data-$1-src="/missing-hero-clip.mp4"',
       )
       await route.fulfill({ response, body })
     })

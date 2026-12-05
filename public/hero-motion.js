@@ -7,6 +7,10 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
 const playbackDeadline = 8000
+const minimumWideDownlink = 3.5
+const minimumUhdWidth = 3200
+// Chromium reports at most 10 Mbps. The 4K encode peaks at 5.2 Mbps.
+const minimumUhdDownlink = 10
 // Touching the viewport edge can register as intersecting with zero visible area.
 const minimumVisibleRatio = 0.0001
 
@@ -60,13 +64,24 @@ function requestPlayback(current) {
   })
 }
 
+function selectVideoSource() {
+  const { compactSrc, wideSrc, uhdSrc } = video.dataset
+  const width = video.clientWidth
+  if (!desktopPointer.matches || width <= 720 || connection?.effectiveType === '3g') return compactSrc
+  const downlink = connection?.downlink
+  if (!Number.isFinite(downlink) || downlink <= 0) return wideSrc
+  if (downlink < minimumWideDownlink) return compactSrc
+  if (width * window.devicePixelRatio >= minimumUhdWidth &&
+      connection.effectiveType === '4g' && downlink >= minimumUhdDownlink) return uhdSrc
+  return wideSrc
+}
+
 function start() {
   const current = { pausedForVisibility: false }
   attempt = current
   video.muted = true
-  const compact = !desktopPointer.matches || video.clientWidth <= 720 || connection?.effectiveType === '3g'
   armDeadline(current)
-  video.src = compact ? video.dataset.compactSrc : video.dataset.wideSrc
+  video.src = selectVideoSource()
 }
 
 function updatePlayback() {
