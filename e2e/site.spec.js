@@ -219,7 +219,8 @@ test.describe('hero motion on touch', () => {
     await expectLinkBelowMedia(locationsLink, video)
     await locationsLink.tap({ trial: true })
     await stopButton.tap()
-    await expect(video).not.toHaveAttribute('src')
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(video).toHaveAttribute('data-presented', '')
     await expect(stopButton).toHaveCount(0)
     await locationsLink.tap()
     await expect(page).toHaveURL(/#locations$/)
@@ -407,6 +408,168 @@ test.describe('hero motion on desktop', () => {
     const video = page.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('data-presented', '')
   })
+
+  async function publishMappedWash(page, request) {
+    const headers = { [adminRequestHeader]: '1' }
+    await expect(await request.post('/admin/api/session', { headers, data: credentials })).toBeOK()
+    await expect(await request.post('/admin/api/content/locations', {
+      headers: { ...headers, [idempotencyHeader]: randomUUID() },
+      data: { ...location, coordinates: '54.740482, 55.798394', published: true },
+    })).toBeOK()
+    await page.route('https://yandex.ru/map-widget/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Map' }))
+  }
+
+  test('holds the clicked frame while the addresses and map fade in, then falls back on a media error', async ({ page, request }) => {
+    const assertNoPageErrors = checkPageErrors(page)
+    await publishMappedWash(page, request)
+    await setConnection(page)
+    await page.goto('/')
+
+    const video = page.locator('[data-hero-video]')
+    const stopButton = page.getByRole('button', { name: 'Остановить видео' })
+    const addresses = page.locator('[data-hero-addresses]')
+    const map = page.locator('[data-hero-map]')
+    await expect(addresses).toBeHidden()
+    await expect(map).toBeHidden()
+    await expect(stopButton).toBeVisible()
+    await video.evaluate((clip) => {
+      document.querySelector('[data-hero-stop]').addEventListener('click', () => {
+        clip.dataset.clickedAt = clip.currentTime
+      }, { capture: true, once: true })
+    })
+    await stopButton.click()
+
+    const clickedAt = Number(await video.getAttribute('data-clicked-at'))
+    expect(clickedAt).toBeGreaterThan(0)
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(video).toHaveJSProperty('ended', false)
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(stopButton).toHaveCount(0)
+    for (const panel of [addresses, map]) {
+      await expect(panel).toHaveCSS('animation-name', 'hero-panel-in')
+      await expect(panel).toHaveCSS('opacity', '1')
+    }
+    await expect(page.locator('[data-hero-map-frame]')).toHaveAttribute('src', /map-widget/)
+    await page.locator('#locations').scrollIntoViewIfNeeded()
+    await expect(video).not.toBeInViewport()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(video).toBeInViewport()
+    await expect(video).toHaveAttribute('src', clipUrl)
+    await expect(video).toHaveAttribute('data-presented', '')
+    expect(await video.evaluate((clip) => clip.currentTime)).toBeCloseTo(clickedAt, 1)
+
+    await video.evaluate((clip) => {
+      // Inject a decoder error after the real clip has loaded and frozen.
+      Object.defineProperty(clip, 'error', { value: { code: MediaError.MEDIA_ERR_DECODE } })
+      clip.dispatchEvent(new Event('error'))
+    })
+    await expect(video).not.toHaveAttribute('data-presented')
+    await expect(page.locator('[data-hero-media] img')).toBeVisible()
+    await expect(addresses).toBeVisible()
+    await expect(map).toBeVisible()
+    await expect(page.locator('[data-hero-map-frame]')).toHaveAttribute('src', /map-widget/)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.locator('#locations').scrollIntoViewIfNeeded()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(video).toBeInViewport()
+    await expect(video).not.toHaveAttribute('src')
+    await expect(stopButton).toHaveCount(0)
+    assertNoPageErrors()
+  })
+
+  for (const [outcome, stalled] of [
+    ['restores the held frame once per viewport visit', false],
+    ['falls back to the poster when correction stalls', true],
+  ]) {
+    test(`${outcome} after a reset of the keyboard-frozen frame`, async ({ page, request, browserName }) => {
+      await publishMappedWash(page, request)
+      await setConnection(page)
+      if (stalled) await page.clock.install()
+      await page.goto('/')
+
+      const video = page.locator('[data-hero-video]')
+      const stopButton = page.getByRole('button', { name: 'Остановить видео' })
+      const addresses = page.locator('[data-hero-addresses]')
+      const map = page.locator('[data-hero-map]')
+      await expect(stopButton).toBeVisible()
+      await focusStopWithKeyboard(page, browserName, page.getByRole('link', { name: 'Найти мойку' }))
+      await expect(stopButton).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(addresses.getByRole('link').first()).toBeFocused()
+      await expect(map).toBeVisible()
+      await expect(video).toHaveJSProperty('paused', true)
+
+      const heldTime = await video.evaluate((clip, stalled) => {
+        const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')
+        const heldTime = clip.currentTime
+        let recoverySeeks = 0
+        Object.defineProperty(clip, 'currentTime', {
+          get: () => time.get.call(clip),
+          set: (value) => {
+            clip.dataset.recoverySeeks = ++recoverySeeks
+            if (!stalled) time.set.call(clip, value)
+            clip.dispatchEvent(new Event('timeupdate'))
+            clip.dispatchEvent(new Event('timeupdate'))
+          },
+        })
+        // Simulate a reset with a notification during the native seek and a delayed seeked event.
+        clip.addEventListener('timeupdate', (event) => {
+          if (event.isTrusted) event.stopImmediatePropagation()
+        }, true)
+        time.set.call(clip, 0)
+        clip.dataset.resetPending = clip.seeking
+        clip.dispatchEvent(new Event('timeupdate'))
+        clip.dataset.presentedDuringReset = clip.hasAttribute('data-presented')
+        clip.dataset.seeksDuringReset = recoverySeeks
+        return heldTime
+      }, stalled)
+      expect(heldTime).toBeGreaterThan(0)
+      await expect(video).toHaveAttribute('data-reset-pending', 'true')
+      await expect(video).toHaveAttribute('data-seeks-during-reset', '0')
+      await expect(video).toHaveAttribute('data-presented-during-reset', 'false')
+      await expect(video).toHaveAttribute('data-recovery-seeks', '1')
+      if (stalled) {
+        await expect(video).not.toHaveAttribute('data-presented')
+        await page.clock.fastForward(8000)
+        await expect(video).not.toHaveAttribute('src')
+        await video.dispatchEvent('seeked')
+        await video.dispatchEvent('timeupdate')
+        await page.locator('#locations').scrollIntoViewIfNeeded()
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await expect(video).toBeInViewport()
+        await expect(video).toHaveAttribute('data-recovery-seeks', '1')
+        await expect(video).not.toHaveAttribute('src')
+        await expect(video).not.toHaveAttribute('data-presented')
+        await expect(addresses).toBeVisible()
+        await expect(map).toBeVisible()
+        return
+      }
+
+      async function expectHeldFrame(seeks) {
+        await expect.poll(() => video.evaluate((clip, heldTime) => !clip.seeking &&
+          clip.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && Math.abs(clip.currentTime - heldTime) < 0.05, heldTime))
+          .toBe(true)
+        await expect(video).toHaveAttribute('data-recovery-seeks', String(seeks))
+        await expect(video).toHaveAttribute('data-presented', '')
+        await expect(video).toHaveJSProperty('paused', true)
+      }
+
+      await expectHeldFrame(1)
+      await video.evaluate((clip) => {
+        // Invalidate the frame before the observer can report that it left the viewport.
+        Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime').set.call(clip, 0)
+        clip.dispatchEvent(new Event('timeupdate'))
+        document.querySelector('#locations').scrollIntoView()
+      })
+      await expect(video).not.toBeInViewport()
+      await expect(video).toHaveJSProperty('seeking', false)
+      await expect(video).not.toHaveAttribute('data-presented')
+      await expect(video).toHaveAttribute('data-recovery-seeks', '1')
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await expectHeldFrame(2)
+    })
+  }
 
   test('reveals the addresses and map after playback, then zooms to a selected wash', async ({ page, request }) => {
     const assertNoPageErrors = checkPageErrors(page)
@@ -657,7 +820,8 @@ test.describe('hero motion on desktop', () => {
       await expect(stopButton).toHaveCSS('outline-style', 'solid')
       expect(await readVisibleLabel()).toBe('"Остановить видео"')
       await page.keyboard.press(key)
-      await expect(video).not.toHaveAttribute('src')
+      await expect(video).toHaveJSProperty('paused', true)
+      await expect(video).toHaveAttribute('data-presented', '')
       await expect(stopButton).toHaveCount(0)
       await expect(locationsLink).toBeFocused()
     })

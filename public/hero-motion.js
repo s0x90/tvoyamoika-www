@@ -18,12 +18,15 @@ const minimumUhdWidth = 3200
 const minimumUhdDownlink = 10
 // Touching the viewport edge can register as intersecting with zero visible area.
 const minimumVisibleRatio = 0.0001
+// Allow for media timestamp rounding without accepting the opening frame.
+const heldFrameTolerance = 0.05
 
 let inView = false
 let hasMediaArea = false
 let paintedPoster
 let autoStarted = false
-let playbackCompleted = false
+let playbackFinished = false
+let heldFrame
 let mapPosition
 let attempt
 
@@ -36,9 +39,9 @@ const posterReady = () => poster.complete &&
 
 function updateControls() {
   const focused = document.activeElement
-  const hideStop = !hasMediaArea || video.ended || !video.hasAttribute('data-presented')
+  const hideStop = !hasMediaArea || playbackFinished || video.ended || !video.hasAttribute('data-presented')
   // The container query reports fit so focus can move before either panel is hidden.
-  const showAddresses = Boolean(addresses && playbackCompleted &&
+  const showAddresses = Boolean(addresses && playbackFinished &&
     getComputedStyle(addresses).getPropertyValue('--hero-addresses-fit').trim() !== '0')
   const addressToFocus = showAddresses && (focused === locationsLink || (hideStop && focused === stopButton))
     ? addresses.querySelector('a')
@@ -68,11 +71,46 @@ function stop({ interrupted = false } = {}) {
   const { deadline } = attempt
   attempt = undefined
   clearTimeout(deadline)
+  showPoster()
+}
+
+function showPoster() {
   video.pause()
   video.removeAttribute('data-presented')
   updateControls()
   video.removeAttribute('src')
   video.load()
+}
+
+function loseHeldFrame() {
+  clearTimeout(heldFrame.deadline)
+  heldFrame = undefined
+  showPoster()
+}
+
+function restoreHeldFrame() {
+  if (!heldFrame) return
+  const isVisible = visible()
+  const frameReady = !video.seeking && video.currentTime > 0 &&
+    Math.abs(video.currentTime - heldFrame.time) <= heldFrameTolerance &&
+    video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+  if (frameReady && heldFrame.restoreState === 'pending') heldFrame.restoreState = 'settled'
+  if (!isVisible && heldFrame.restoreState === 'settled') heldFrame.restoreState = undefined
+  video.toggleAttribute('data-presented', frameReady)
+  if (frameReady || !isVisible) {
+    clearDeadline(heldFrame)
+    return
+  }
+  // WebKit can reset a paused clip to its opening frame after it leaves the viewport.
+  heldFrame.deadline ??= setTimeout(loseHeldFrame, playbackDeadline)
+  if (video.seeking || heldFrame.restoreState ||
+      video.readyState < HTMLMediaElement.HAVE_METADATA) return
+  heldFrame.restoreState = 'pending'
+  try {
+    video.currentTime = heldFrame.time
+  } catch {
+    loseHeldFrame()
+  }
 }
 
 function armDeadline(current) {
@@ -84,6 +122,17 @@ function armDeadline(current) {
 function clearDeadline(current) {
   clearTimeout(current.deadline)
   current.deadline = undefined
+}
+
+function finishPlayback() {
+  if (playbackFinished) return
+  if (attempt) clearDeadline(attempt)
+  attempt = undefined
+  playbackFinished = true
+  video.pause()
+  if (!video.ended) heldFrame = { time: video.currentTime }
+  if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) video.setAttribute('data-presented', '')
+  updateControls()
 }
 
 function requestPlayback(current) {
@@ -114,11 +163,15 @@ function start() {
 }
 
 function updatePlayback() {
+  if (heldFrame) {
+    restoreHeldFrame()
+    return
+  }
+  if (playbackFinished || video.ended) return
   if (!motionAllowed()) {
     stop({ interrupted: true })
     return
   }
-  if (video.ended) return
   if (attempt) {
     if (!visible()) {
       if (!video.hasAttribute('data-presented')) {
@@ -156,33 +209,35 @@ async function preparePoster() {
 }
 
 video.addEventListener('loadedmetadata', () => {
+  restoreHeldFrame()
   if (attempt && visible() && motionAllowed()) requestPlayback(attempt)
 })
 video.addEventListener('playing', () => {
   if (attempt && video.hasAttribute('data-presented')) clearDeadline(attempt)
 })
 video.addEventListener('timeupdate', () => {
+  restoreHeldFrame()
   if (!attempt || !visible() || video.paused || video.currentTime === 0 ||
       video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.hasAttribute('data-presented')) return
   video.setAttribute('data-presented', '')
   updateControls()
   if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) clearDeadline(attempt)
 })
+for (const event of ['seeking', 'seeked', 'loadeddata', 'emptied']) {
+  video.addEventListener(event, restoreHeldFrame)
+}
 video.addEventListener('waiting', () => {
   if (attempt && !video.paused) armDeadline(attempt)
 })
 video.addEventListener('ended', () => {
-  if (attempt) {
-    clearDeadline(attempt)
-    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) video.setAttribute('data-presented', '')
-  }
-  if (video.ended) playbackCompleted = true
-  updateControls()
+  if (video.ended) finishPlayback()
 })
 video.addEventListener('error', () => {
-  if (video.error) stop()
+  if (!video.error) return
+  if (heldFrame) loseHeldFrame()
+  else stop()
 })
-stopButton.addEventListener('click', () => stop())
+stopButton.addEventListener('click', finishPlayback)
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && visible() && !video.ended) stop()
 })
