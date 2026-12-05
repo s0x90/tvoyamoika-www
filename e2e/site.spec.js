@@ -72,6 +72,104 @@ async function expectClipToMatchPosterAspectRatio(video, poster) {
 test.describe('public site without JavaScript', () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+  function blockWebFonts(page) {
+    return page.route('**/static/fonts/*.woff2', (route) => route.abort())
+  }
+
+  for (const useFallbackFonts of [false, true]) {
+    const fonts = useFallbackFonts ? 'fallback fonts' : 'Onest'
+    test(`keeps header icons and links on one row at 320 px with ${fonts}`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 844 })
+      if (useFallbackFonts) await blockWebFonts(page)
+      await page.goto('/')
+      await page.evaluate(() => document.fonts.ready)
+
+      const nav = page.getByRole('navigation', { name: 'Основная навигация' })
+      const programs = nav.getByRole('link', { name: 'Программы', exact: true })
+      const instructions = nav.getByRole('link', { name: 'Как помыть', exact: true })
+      const locations = nav.getByRole('link', { name: 'Адреса', exact: true })
+      const row = (await programs.boundingBox()).y
+      for (const link of [programs, instructions, locations]) {
+        await expect(link).toBeInViewport({ ratio: 1 })
+        await expect(link.locator('svg[aria-hidden="true"]')).toBeVisible()
+        expect((await link.boundingBox()).y).toBe(row)
+      }
+
+      await locations.press('Enter')
+      await expect(page).toHaveURL(/#locations$/)
+      await expect(page.locator('#locations')).toBeInViewport()
+    })
+  }
+
+  async function openHomeWithDefaultFont(page, viewport, fontSize) {
+    await page.setViewportSize(viewport)
+    const session = await page.context().newCDPSession(page)
+    await session.send('Page.setFontSizes', { fontSizes: { standard: fontSize } })
+    await page.goto('/')
+    await page.evaluate(() => document.fonts.ready)
+    await expect(page.locator('html')).toHaveCSS('font-size', `${fontSize}px`)
+  }
+
+  async function expectHeaderLinksClickable(page) {
+    const nav = page.getByRole('navigation', { name: 'Основная навигация' })
+    const links = nav.getByRole('link')
+    await expect(links).toHaveCount(3)
+    for (const link of await links.all()) {
+      await expect(link).toBeInViewport({ ratio: 1 })
+      await expect(link.locator('svg[aria-hidden="true"]')).toBeInViewport({ ratio: 1 })
+      await link.click({ trial: true })
+    }
+  }
+
+  async function expectInitialLocationLinkUsable(page) {
+    const hero = page.locator('[data-hero-stage]')
+    const locationsLink = hero.getByRole('link', { name: 'Найти мойку', exact: true })
+    await expect(locationsLink).toBeInViewport({ ratio: 1 })
+    await expectHeaderLinksClickable(page)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+    await locationsLink.click()
+    await expect(page).toHaveURL(/#locations$/)
+  }
+
+  test('keeps header links in the viewport at a larger default font size', async ({ page }) => {
+    await openHomeWithDefaultFont(page, { width: 860, height: 844 }, 32)
+    const root = page.locator('html')
+    const { clientWidth, scrollWidth } = await root.evaluate(({ clientWidth, scrollWidth }) => ({
+      clientWidth, scrollWidth,
+    }))
+    expect(scrollWidth).toBe(clientWidth)
+    await expectHeaderLinksClickable(page)
+  })
+
+  for (const { width, height, fontSize, isMobile } of [
+    { width: 320, height: 360, fontSize: 17, isMobile: true },
+    { width: 560, height: 460, fontSize: 32, isMobile: true },
+    { width: 910, height: 360, fontSize: 32, isMobile: false },
+  ]) {
+    test.describe(() => {
+      test.use({ isMobile, hasTouch: isMobile })
+      test(`keeps the hero location link visible at ${width} × ${height} with a ${fontSize} px default font`, async ({ page }) => {
+        await openHomeWithDefaultFont(page, { width, height }, fontSize)
+        await expectInitialLocationLinkUsable(page)
+      })
+    })
+  }
+
+  test('keeps the hero location link visible at 320 × 360 with room reserved for a scrollbar', async ({ page }) => {
+    await blockWebFonts(page)
+    // Reserve a classic scrollbar's width regardless of the host's scrollbar settings.
+    await page.route(/\/static\/site\.css(?:\?.*)?$/, async (route) => {
+      const response = await route.fetch()
+      const body = await response.text()
+      await route.fulfill({ response, body: body + '\n:root { padding-inline-end: 15px; }' })
+    })
+    await openHomeWithDefaultFont(page, { width: 320, height: 360 }, 16)
+    const reservedWidth = await page.evaluate(() => innerWidth - document.body.clientWidth)
+    expect(reservedWidth).toBe(15)
+    await expectInitialLocationLinkUsable(page)
+  })
+
   test('renders the homepage, jumps to locations and expands the FAQ', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Твоя Мойка/)
