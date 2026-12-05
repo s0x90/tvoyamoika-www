@@ -571,7 +571,7 @@ main:focus { outline: none; }
   }
   .wordmark img { width: 2rem; height: 2rem; }
   .account-link { padding-inline: .65rem; font-size: .82rem; }
-  .header-nav { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; flex-wrap: wrap; gap: 0 1rem; font-size: .86rem; }
+  .header-nav { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; flex-wrap: wrap; gap: 0 .125rem; font-size: .86rem; }
   .header-nav a { min-height: var(--action-min-height); }
 }
 
