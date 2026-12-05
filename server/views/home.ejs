@@ -5,7 +5,7 @@
     title: brand.name + ' — мойка самообслуживания',
     description: 'Программы мойки, пошаговая инструкция и адреса моек самообслуживания «Твоя Мойка».'
   }) %>
-  <script type="module" src="/static/hero-motion.js?v=19"></script>
+  <script type="module" src="/static/hero-motion.js?v=20"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
@@ -51,12 +51,12 @@
           <% } %>
         </div>
         <% if (locations.length) { %>
-          <section class="hero-map" id="hero-map" data-hero-map data-overview-src="<%= mapEmbedUrl ?? '' %>" aria-labelledby="hero-map-title" hidden>
+          <section class="hero-map" id="hero-map" data-hero-map data-overview-src="<%= heroMap?.src ?? '' %>" aria-labelledby="hero-map-title" hidden>
             <header class="hero-map-header">
-              <h2 id="hero-map-title">Карта моек</h2>
+              <h2 id="hero-map-title" tabindex="-1">Карта моек</h2>
               <div class="hero-map-actions">
                 <button type="button" class="button" data-hero-map-overview hidden>Все мойки</button>
-                <a class="button" data-hero-map-link aria-label="Открыть в Яндекс Картах" hidden><%- include('parts/icon', { name: 'diagonal' }) %></a>
+                <a class="button" data-hero-map-link href="<%= heroMap?.href ?? locationMapUrl(locations[0]) %>" aria-label="Открыть в Яндекс Картах"><%- include('parts/icon', { name: 'diagonal' }) %></a>
               </div>
             </header>
             <iframe title="Мойки на Яндекс Картах" data-hero-map-frame></iframe>

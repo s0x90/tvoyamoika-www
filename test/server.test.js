@@ -228,9 +228,17 @@ test('builds the Yandex map from published pins and keeps address-only links', a
   const home = await request('/')
   assert.match(home.headers.get('content-security-policy'), /frame-src https:\/\/yandex\.ru$/)
   const html = await home.text()
-  const widgetUrl = new URL(html.match(/<iframe src="([^"]+)"/)[1].replaceAll('&amp;', '&'))
+  const mapUrl = (page, pattern) => new URL(page.match(pattern)[1].replaceAll('&amp;', '&'))
+  const widgetUrl = mapUrl(html, /<iframe src="([^"]+)"/)
+  const overviewSrc = /data-overview-src="([^"]+)"/
+  const overviewHref = /data-hero-map-link href="([^"]+)"/
+  const overview = mapUrl(html, overviewSrc)
+  const external = mapUrl(html, overviewHref)
   assert.equal(widgetUrl.searchParams.get('pt'), '55.79,54.74~55.9,54.49')
   assert.equal(widgetUrl.searchParams.get('scroll'), 'false')
+  assert.equal(overview.href, widgetUrl.href)
+  assert.equal(external.pathname, '/maps/')
+  assert.deepEqual([...external.searchParams], [...overview.searchParams].filter(([key]) => key !== 'scroll'))
   assert.ok(html.includes('https://yandex.ru/maps/?pt=55.79%2C54.74'))
   const address = new URLSearchParams({ text: `${location.city}, ${location.address}` })
   assert.ok(html.includes('https://yandex.ru/maps/?' + address))
@@ -238,7 +246,12 @@ test('builds the Yandex map from published pins and keeps address-only links', a
 
   const cleared = await admin(endpoint + '/' + pin.id, { method: 'PUT', body: { ...pin, coordinates: '' }, cookie })
   assert.equal(cleared.status, 200)
-  assert.doesNotMatch(await (await request('/')).text(), /55\.79%2C54\.74/)
+  const singlePin = await (await request('/')).text()
+  assert.doesNotMatch(singlePin, /55\.79%2C54\.74/)
+  assert.equal(mapUrl(singlePin, overviewSrc).searchParams.get('z'), '15')
+  assert.equal(mapUrl(singlePin, overviewHref).searchParams.get('z'), '15')
+  assert.equal(mapUrl(singlePin, /<iframe src="([^"]+)"/).searchParams.get('z'), '16')
+  assert.match(singlePin, /data-map-src="[^"]+z=16&amp;/)
 
   const unpublished = await admin(endpoint + '/' + secondPin.id, { method: 'PUT', body: { ...secondPin, published: false }, cookie })
   assert.equal(unpublished.status, 200)
@@ -247,6 +260,7 @@ test('builds the Yandex map from published pins and keeps address-only links', a
   const withoutWidget = await withoutPins.text()
   assert.doesNotMatch(withoutWidget, /<iframe src=/)
   assert.ok(withoutWidget.includes('https://yandex.ru/maps/?' + address))
+  assert.equal(mapUrl(withoutWidget, overviewHref).searchParams.get('text'), `${location.city}, ${location.address}`)
   assert.ok(withoutWidget.includes('data-map-src="https://yandex.ru/map-widget/v1/?' + address + '&amp;mode=search&amp;scroll=false"'))
 })
 

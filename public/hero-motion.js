@@ -1,4 +1,4 @@
-import { connectHeroMap } from './hero-map.js?v=1'
+import { connectHeroMap } from './hero-map.js?v=2'
 
 const stage = document.querySelector('[data-hero-stage]')
 const poster = stage.querySelector('picture img')
@@ -6,6 +6,7 @@ const video = stage.querySelector('[data-hero-video]')
 const stopButton = stage.querySelector('[data-hero-stop]')
 const locationsLink = stage.querySelector('[data-hero-locations]')
 const addresses = stage.querySelector('[data-hero-addresses]')
+const map = stage.querySelector('[data-hero-map]')
 const showMap = connectHeroMap(stage, addresses)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
@@ -22,6 +23,8 @@ let inView = false
 let hasMediaArea = false
 let paintedPoster
 let autoStarted = false
+let playbackCompleted = false
+let mapPosition
 let attempt
 
 const motionAllowed = () => !reducedMotion.matches && !connection?.saveData &&
@@ -32,16 +35,31 @@ const posterReady = () => poster.complete &&
   (!poster.naturalWidth || (paintedPoster && paintedPoster === poster.currentSrc))
 
 function updateControls() {
-  const hideStop = !hasMediaArea || video.ended || !video.hasAttribute('data-presented')
-  const showAddresses = Boolean(addresses && !addresses.hidden && addresses.offsetHeight)
   const focused = document.activeElement
-  if ((hideStop && focused === stopButton) || (showAddresses && focused === locationsLink)) {
-    const target = showAddresses ? addresses.querySelector('a') : locationsLink
-    target.focus({ preventScroll: true })
-  }
-  stopButton.hidden = hideStop
+  const hideStop = !hasMediaArea || video.ended || !video.hasAttribute('data-presented')
+  // The container query reports fit so focus can move before either panel is hidden.
+  const showAddresses = Boolean(addresses && playbackCompleted &&
+    getComputedStyle(addresses).getPropertyValue('--hero-addresses-fit').trim() !== '0')
+  const addressToFocus = showAddresses && (focused === locationsLink || (hideStop && focused === stopButton))
+    ? addresses.querySelector('a')
+    : null
+  const returnFocusFromPanels = !showAddresses &&
+    (addresses?.contains(focused) || map?.contains(focused))
+  if (showAddresses) addresses.hidden = false
+  addressToFocus?.focus({ preventScroll: true })
   locationsLink.toggleAttribute('data-addresses-visible', showAddresses)
+  if (returnFocusFromPanels || (!showAddresses && hideStop && focused === stopButton)) {
+    locationsLink.focus({ preventScroll: true })
+  }
+  if (!showAddresses && addresses) addresses.hidden = true
   showMap?.(showAddresses)
+  stopButton.hidden = hideStop
+  const previousMapPosition = mapPosition
+  mapPosition = showAddresses && map ? getComputedStyle(map).position : undefined
+  const focusedMapMoved = previousMapPosition && mapPosition && previousMapPosition !== mapPosition &&
+    map.contains(focused)
+  const scrollTarget = returnFocusFromPanels ? locationsLink : addressToFocus ?? (focusedMapMoved ? focused : null)
+  scrollTarget?.scrollIntoView({ block: 'nearest' })
 }
 
 function stop({ interrupted = false } = {}) {
@@ -158,7 +176,7 @@ video.addEventListener('ended', () => {
     clearDeadline(attempt)
     if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) video.setAttribute('data-presented', '')
   }
-  if (addresses && video.ended) addresses.hidden = false
+  if (video.ended) playbackCompleted = true
   updateControls()
 })
 video.addEventListener('error', () => {

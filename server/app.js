@@ -7,7 +7,7 @@ import { adminPasswordMaxLength, adminPasswordMinLength, adminUserMaxLength } fr
 import { brand, colors } from '../shared/brand.js'
 import { adminApi } from './admin.js'
 import { openContent } from './content.js'
-import { locationMapEmbedUrl, locationMapUrl, locationsMapEmbedUrl, yandexMapsOrigin } from './yandex-maps.js'
+import { heroMapOverview, locationMapEmbedUrl, locationMapUrl, locationsMapEmbedUrl, yandexMapsOrigin } from './yandex-maps.js'
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 const paletteCSS = ':root{' + Object.entries(colors).map(([key, value]) => `--wash-${key}:${value}`).join(';') + '}'
@@ -121,6 +121,7 @@ export function makeApp({
       locationMapEmbedUrl,
       locationMapUrl,
       mapEmbedUrl,
+      heroMap: heroMapOverview(mapEmbedUrl),
     })
   })
 

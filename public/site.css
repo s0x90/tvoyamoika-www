@@ -117,6 +117,7 @@ main:focus { outline: none; }
 
 .hero {
   --hero-panel-inset: .75rem;
+  --hero-panel-enter-offset: .75rem;
   --hero-addresses-preferred-width: clamp(26rem, 36vw, 35rem);
   --hero-addresses-width: min(var(--hero-addresses-preferred-width), calc(var(--hero-frame-width) - 2 * var(--gutter)));
   --hero-map-max-height: 52rem;
@@ -334,7 +335,7 @@ main:focus { outline: none; }
 }
 
 @container hero-media (height < 9rem) {
-  .hero-addresses { display: none; }
+  .hero-addresses { --hero-addresses-fit: 0; }
 }
 
 @media (max-width: 720px) {
@@ -346,12 +347,15 @@ main:focus { outline: none; }
   :is(.hero-addresses, .hero-map):not([hidden]) { animation: hero-panel-in .9s cubic-bezier(.2, .65, .35, 1) both; }
 }
 
+.hero-addresses a, .hero-map h2 { scroll-margin-block-start: calc(var(--hero-panel-enter-offset) + .5rem); }
+
 @keyframes hero-panel-in {
-  from { opacity: 0; transform: translateY(.75rem); }
+  from { opacity: 0; transform: translateY(var(--hero-panel-enter-offset)); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .hero-actions { padding-block-start: var(--hero-stop-label-height); }
+.hero-actions [data-hero-locations] { scroll-margin-block: .375rem; }
 .hero-actions [data-addresses-visible] { visibility: hidden; }
 
 @media (width < 57rem), (height < 40rem) {

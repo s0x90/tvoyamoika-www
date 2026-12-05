@@ -3,12 +3,14 @@ import { parseCoordinates } from '../shared/catalog.js'
 export const yandexMapsOrigin = 'https://yandex.ru'
 
 const widgetPath = '/map-widget/v1/'
+const mapsPath = '/maps/'
 const maxWidgetUrlLength = 2048
+const selectedWidgetZoom = 16
 const decimal = (value) => value.toFixed(12).replace(/\.?0+$/, '')
 const marker = ({ longitude, latitude }) => `${decimal(longitude)},${decimal(latitude)}`
 
 export function locationMapUrl({ city, address, coordinates }) {
-  const url = new URL('/maps/', yandexMapsOrigin)
+  const url = new URL(mapsPath, yandexMapsOrigin)
   const point = parseCoordinates(coordinates)
   if (point) {
     url.searchParams.set('pt', marker(point))
@@ -25,7 +27,7 @@ export function locationMapEmbedUrl(location) {
   url.pathname = widgetPath
   if (url.searchParams.has('text')) url.searchParams.set('mode', 'search')
   else {
-    url.searchParams.set('z', '16')
+    url.searchParams.set('z', String(selectedWidgetZoom))
     url.searchParams.set('l', 'map')
   }
   url.searchParams.set('scroll', 'false')
@@ -92,4 +94,15 @@ export function locationsMapEmbedUrl(locations) {
   url.searchParams.set('pt', [...markers.keys()].join('~'))
   // Every location still has its individual map link if the aggregate URL is too long.
   return url.href.length <= maxWidgetUrlLength ? url.href : null
+}
+
+export function heroMapOverview(embedUrl) {
+  if (!embedUrl) return null
+  const url = new URL(embedUrl)
+  const zoom = Math.min(Number(url.searchParams.get('z')), selectedWidgetZoom - 1)
+  url.searchParams.set('z', String(zoom))
+  const src = url.href
+  url.pathname = mapsPath
+  url.searchParams.delete('scroll')
+  return { src, href: url.href }
 }

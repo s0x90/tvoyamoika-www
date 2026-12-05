@@ -423,7 +423,10 @@ test.describe('hero motion on desktop', () => {
         data: { ...location, published: true, ...entry },
       })).toBeOK()
     }
-    await page.route('https://yandex.ru/map-widget/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p>Карта</p>' }))
+    await page.route('https://yandex.ru/map-widget/**', (route) => route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: '<button>Карта</button>',
+    }))
     await setConnection(page)
     await page.goto('/')
     const media = page.locator('[data-hero-media]')
@@ -437,6 +440,7 @@ test.describe('hero motion on desktop', () => {
     const locationsLink = page.getByRole('link', { name: 'Найти мойку' })
     const addresses = media.locator('[data-hero-addresses]')
     const map = page.getByRole('region', { name: 'Карта моек' })
+    const externalMapLink = map.getByRole('link', { name: 'Открыть в Яндекс Картах' })
     const mapFrame = page.locator('[data-hero-map-frame]')
     await expect(locationsLink).toBeVisible()
     await expect(addresses).toBeHidden()
@@ -446,6 +450,10 @@ test.describe('hero motion on desktop', () => {
     const stageBox = await stage.boundingBox()
     const mediaBox = await media.boundingBox()
     await stopButton.focus()
+    await page.evaluate(() => window.scrollTo(0, 350))
+    await expect(video).toBeInViewport()
+    await expect(video).not.toBeInViewport({ ratio: 1 })
+    await expect(stopButton).toBeFocused()
     await letClipEnd(video)
     await expect(stopButton).toHaveCount(0)
     await expect(locationsLink).toBeHidden()
@@ -461,6 +469,10 @@ test.describe('hero motion on desktop', () => {
     for (const [index, { address }] of publishedLocations.entries()) {
       await expect(addressLinks.nth(index)).toHaveAccessibleName(`На карте: ${location.city}, ${address}`)
     }
+    const mapLink = addressLinks.first()
+    await expect(mapLink).toBeFocused()
+    await expect(mapLink).toBeInViewport({ ratio: 1 })
+    await page.evaluate(() => window.scrollTo(0, 0))
     await expectLinkOverMedia(addresses, video)
     await expectLinkOverMedia(map, video)
     const panelBox = await addresses.boundingBox()
@@ -471,12 +483,17 @@ test.describe('hero motion on desktop', () => {
     expect(mapBox.x + mapBox.width).toBeLessThan(panelBox.x)
     expect(await media.boundingBox()).toEqual(mediaBox)
     expect(await stage.boundingBox()).toEqual(stageBox)
-    const mapLink = addressLinks.first()
-    await expect(mapLink).toBeFocused()
     const overview = await mapFrame.getAttribute('src')
     const overviewParams = new URL(overview).searchParams
     expect(overviewParams.get('pt')).toBe('55.798394,54.740482~55.94,54.71')
     expect(overviewParams.get('scroll')).toBe('false')
+    await expect(externalMapLink).toBeVisible()
+    const externalOverview = await externalMapLink.getAttribute('href')
+    const externalOverviewUrl = new URL(externalOverview)
+    expect(externalOverviewUrl.pathname).toBe('/maps/')
+    for (const key of ['ll', 'pt', 'z']) {
+      expect(externalOverviewUrl.searchParams.get(key)).toBe(overviewParams.get(key))
+    }
     const home = page.url()
     await page.keyboard.press('Enter')
     await expect(mapLink).toHaveAttribute('aria-current', 'location')
@@ -488,7 +505,7 @@ test.describe('hero motion on desktop', () => {
     expect(Number(zoomedParams.get('z'))).toBeGreaterThan(Number(overviewParams.get('z')))
     expect(zoomedParams.get('scroll')).toBe('false')
     const locationMapLink = page.locator('#locations').getByRole('link', { name: `На карте: ${location.city}, ${location.address}` })
-    await expect(map.getByRole('link', { name: 'Открыть в Яндекс Картах' })).toHaveAttribute('href', await locationMapLink.getAttribute('href'))
+    await expect(externalMapLink).toHaveAttribute('href', await locationMapLink.getAttribute('href'))
     await addressLinks.last().click()
     const searchParams = new URL(await mapFrame.getAttribute('src')).searchParams
     expect(searchParams.get('mode')).toBe('search')
@@ -496,17 +513,27 @@ test.describe('hero motion on desktop', () => {
     await expect(mapLink).not.toHaveAttribute('aria-current')
     await map.getByRole('button', { name: 'Все мойки' }).click()
     await expect(mapFrame).toHaveAttribute('src', overview)
+    await expect(externalMapLink).toHaveAttribute('href', externalOverview)
     await expect(addressLinks.last()).toBeFocused()
 
     const viewport = page.viewportSize()
-    await page.setViewportSize({ width: 390, height: 260 })
-    await expect(addresses).toBeHidden()
-    await expect(map).toBeHidden()
-    await expect(locationsLink).toBeVisible()
-    await locationsLink.focus()
-    await page.setViewportSize(viewport)
-    await expect(locationsLink).toBeHidden()
-    await expect(mapLink).toBeFocused()
+    await mapLink.click()
+    for (const control of [
+      addressLinks.last(),
+      map.getByRole('button', { name: 'Все мойки' }),
+      externalMapLink,
+      mapFrame.contentFrame().getByRole('button', { name: 'Карта' }),
+    ]) {
+      await control.focus()
+      await expect(control).toBeFocused()
+      await page.setViewportSize({ width: 390, height: 260 })
+      await expect(addresses).toBeHidden()
+      await expect(map).toBeHidden()
+      await expect(locationsLink).toBeFocused()
+      await page.setViewportSize(viewport)
+      await expect(locationsLink).toBeHidden()
+      await expect(mapLink).toBeFocused()
+    }
     await media.scrollIntoViewIfNeeded()
     await page.keyboard.press('Escape')
     await expect(video).toHaveJSProperty('ended', true)
@@ -514,6 +541,40 @@ test.describe('hero motion on desktop', () => {
     await expect(video).toHaveAttribute('data-presented', '')
     expect(await video.evaluate((element) => element.duration - element.currentTime)).toBeCloseTo(0)
     await expect(page.getByText('Esc — остановить видео')).toHaveCount(0)
+
+    const homeLink = page.getByRole('banner').getByRole('link', { name: `${brand.name} — главная` })
+    await homeLink.focus()
+    await page.setViewportSize({ width: 390, height: 260 })
+    await expect(locationsLink).toBeVisible()
+    await expect(homeLink).toBeFocused()
+
+    await page.setViewportSize({ width: 390, height: 390 })
+    await expect(mapLink).toBeVisible()
+    await expect(homeLink).toBeFocused()
+    await mapLink.focus()
+    await page.keyboard.press('Enter')
+    const mapHeading = map.getByRole('heading', { name: 'Карта моек' })
+    await expect(mapHeading).toBeFocused()
+    await map.evaluate((panel) => Promise.all(panel.getAnimations().map((animation) => animation.finished)))
+    await expect(mapHeading).toBeInViewport({ ratio: 1 })
+
+    await page.setViewportSize({ width: 390, height: 250 })
+    await expect(map).toBeHidden()
+    await expect(locationsLink).toBeFocused()
+    await expect(locationsLink).toBeInViewport({ ratio: 1 })
+
+    await page.setViewportSize({ width: 910, height: 640 })
+    await expect(mapLink).toBeFocused()
+    await expect(map).toHaveCSS('position', 'static')
+    await page.keyboard.press('Enter')
+    await expect(mapHeading).toBeFocused()
+    await map.evaluate((panel) => Promise.all(panel.getAnimations().map((animation) => animation.finished)))
+    await expect(mapHeading).toBeInViewport({ ratio: 1 })
+
+    await page.setViewportSize({ width: 914, height: 640 })
+    await expect(map).toHaveCSS('position', 'absolute')
+    await expect(mapHeading).toBeFocused()
+    await expect(mapHeading).toBeInViewport({ ratio: 1 })
     assertNoPageErrors()
   })
 

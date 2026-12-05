@@ -3,9 +3,11 @@ export function connectHeroMap(stage, addresses) {
   if (!panel) return
 
   const map = panel.querySelector('[data-hero-map-frame]')
+  const heading = panel.querySelector('h2')
   const overview = panel.dataset.overviewSrc
   const reset = panel.querySelector('[data-hero-map-overview]')
   const externalLink = panel.querySelector('[data-hero-map-link]')
+  const overviewLink = externalLink.href
   const overviewTitle = map.title
   let selected
 
@@ -16,9 +18,8 @@ export function connectHeroMap(stage, addresses) {
     const source = selected?.dataset.mapSrc ?? overview
     if (map.getAttribute('src') !== source) map.src = source
     map.title = selected?.getAttribute('aria-label') ?? overviewTitle
-    externalLink.hidden = !selected
+    externalLink.href = selected?.href ?? overviewLink
     reset.hidden = !selected || !overview
-    if (selected) externalLink.href = selected.href
   }
 
   addresses.addEventListener('click', (event) => {
@@ -27,7 +28,12 @@ export function connectHeroMap(stage, addresses) {
         event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     select(address)
-    panel.scrollIntoView({ block: 'nearest' })
+    if (event.detail === 0 && getComputedStyle(panel).position !== 'absolute') {
+      heading.focus({ preventScroll: true })
+      heading.scrollIntoView({ block: 'start' })
+    } else {
+      panel.scrollIntoView({ block: 'nearest' })
+    }
   })
 
   reset.addEventListener('click', () => {
