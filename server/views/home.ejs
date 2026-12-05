@@ -32,11 +32,17 @@
           <button type="button" class="hero-stop" data-hero-stop aria-label="Остановить видео" hidden></button>
           <% if (locations.length) { %>
             <nav class="hero-addresses" data-hero-addresses aria-labelledby="hero-addresses-title" hidden>
-              <h2 id="hero-addresses-title">Адреса моек</h2>
+              <h2 id="hero-addresses-title">
+                <%- include('parts/icon', { name: 'pin' }) %>
+                Адреса моек
+              </h2>
               <ul role="list">
                 <% for (const location of locations) { %>
                   <li><a href="<%= locationMapUrl(location) %>" aria-label="На карте: <%= location.city %>, <%= location.address %>">
-                    <span><%= location.city %>, <%= location.address %></span>
+                    <span>
+                      <strong><%= location.address %></strong>
+                      <span class="hero-address-city"><%= location.city %></span>
+                    </span>
                     <%- include('parts/icon', { name: 'diagonal' }) %>
                   </a></li>
                 <% } %>
