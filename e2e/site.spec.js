@@ -447,6 +447,7 @@ test.describe('hero motion on desktop', () => {
     await expect(stopButton).toHaveCount(0)
     for (const panel of [addresses, map]) {
       await expect(panel).toHaveCSS('animation-name', 'hero-panel-in')
+      await expect(panel).toHaveCSS('animation-duration', '0.25s')
       await expect(panel).toHaveCSS('opacity', '1')
     }
     await expect(page.locator('[data-hero-map-frame]')).toHaveAttribute('src', /map-widget/)
