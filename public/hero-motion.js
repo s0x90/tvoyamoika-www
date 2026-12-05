@@ -1,4 +1,5 @@
 import { connectHeroMap } from './hero-map.js?v=2'
+import { loadHeroClip } from './hero-clip.js?v=1'
 
 const stage = document.querySelector('[data-hero-stage]')
 const poster = stage.querySelector('picture img')
@@ -13,9 +14,6 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
 const playbackDeadline = 8000
-const downloadIdleTimeout = 30000
-const clipCacheName = 'tvoyamoika-hero-video'
-const maximumCachedClips = 4
 const minimumUhdWidth = 3200
 // Chromium reports at most 10 Mbps. The 4K encode peaks at 5.2 Mbps.
 const minimumUhdDownlink = 10
@@ -162,66 +160,15 @@ function selectVideoSource() {
   return wideSrc
 }
 
-async function storeClip(cache, source, clip) {
-  if (!cache) return
-  try {
-    await cache.put(source, new Response(clip))
-    const entries = await cache.keys()
-    const oldest = entries.slice(0, Math.max(0, entries.length - maximumCachedClips))
-    await Promise.all(oldest.map((entry) => cache.delete(entry)))
-  } catch {
-    // The browser may deny storage access or run out of space.
-  }
-}
-
-async function downloadClip(source, controller) {
-  let cache
-  try {
-    cache = await window.caches?.open(clipCacheName)
-    const saved = await cache?.match(source)
-    if (saved) return await saved.blob()
-  } catch {
-    // The immutable HTTP response can still be cached if Cache Storage is unavailable.
-  }
-  controller.signal.throwIfAborted()
-  let idleDeadline
-  const resetDeadline = () => {
-    clearTimeout(idleDeadline)
-    idleDeadline = setTimeout(() => controller.abort(), downloadIdleTimeout)
-  }
-  const chunks = []
-  resetDeadline()
-  try {
-    const response = await fetch(source, { cache: 'force-cache', priority: 'low', signal: controller.signal })
-    if (!response.ok) throw new Error('Hero video request failed')
-    const encoding = response.headers.get('content-encoding')
-    const total = encoding && encoding !== 'identity' ? 0 : Number(response.headers.get('content-length'))
-    const reader = response.body.getReader()
-    let received = 0
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      controller.signal.throwIfAborted()
-      resetDeadline()
-      chunks.push(value)
-      received += value.byteLength
-      if (total > 0) progress.value = received / total
-    }
-  } finally {
-    clearTimeout(idleDeadline)
-  }
-  const clip = new Blob(chunks, { type: 'video/mp4' })
-  await storeClip(cache, source, clip)
-  return clip
-}
-
 async function start() {
   const current = { pausedForVisibility: false, download: new AbortController() }
   attempt = current
   progress.removeAttribute('value')
   updateControls()
   try {
-    current.clip = await downloadClip(selectVideoSource(), current.download)
+    const { clip, discard } = await loadHeroClip(selectVideoSource(), current.download, progress)
+    current.clip = clip
+    current.discardClip = discard
   } catch {
     if (attempt === current) stop()
     return
@@ -245,17 +192,15 @@ function updatePlayback() {
     restoreHeldFrame()
     return
   }
-  if (video.ended || (playbackFinished && !attempt)) return
+  if (video.ended) return
   if (!motionAllowed()) {
     stop({ interrupted: true })
     return
   }
+  // An early click reveals the locations and lets the download fill the cache.
   if (playbackFinished) return
   if (attempt) {
-    if (attempt.download) return
-    if (attempt.clip) {
-      if (visible()) prepareVideo(attempt)
-    } else if (!visible()) {
+    if (!visible()) {
       if (!video.hasAttribute('data-presented')) {
         stop({ interrupted: true })
       } else {
@@ -263,6 +208,8 @@ function updatePlayback() {
         clearDeadline(attempt)
         video.pause()
       }
+    } else if (attempt.clip) {
+      prepareVideo(attempt)
     } else if (attempt.pausedForVisibility) {
       attempt.pausedForVisibility = false
       requestPlayback(attempt)
@@ -316,6 +263,9 @@ video.addEventListener('ended', () => {
 })
 video.addEventListener('error', () => {
   if (!video.error) return
+  if (attempt && [MediaError.MEDIA_ERR_DECODE, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED].includes(video.error.code)) {
+    attempt.discardClip?.()
+  }
   if (heldFrame) loseHeldFrame()
   else stop()
 })
@@ -329,7 +279,7 @@ stopButton.addEventListener('click', () => {
   else stop()
 })
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && visible() && !video.ended) stop()
+  if (event.key === 'Escape' && visible() && video.hasAttribute('data-presented')) stop()
 })
 
 poster.addEventListener('load', preparePoster)
