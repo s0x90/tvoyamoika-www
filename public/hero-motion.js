@@ -1,9 +1,11 @@
 import { connectHeroMap } from './hero-map.js?v=2'
+import { loadHeroClip } from './hero-clip.js?v=1'
 
 const stage = document.querySelector('[data-hero-stage]')
 const poster = stage.querySelector('picture img')
 const video = stage.querySelector('[data-hero-video]')
 const stopButton = stage.querySelector('[data-hero-stop]')
+const progress = stage.querySelector('[data-hero-progress]')
 const locationsLink = stage.querySelector('[data-hero-locations]')
 const addresses = stage.querySelector('[data-hero-addresses]')
 const map = stage.querySelector('[data-hero-map]')
@@ -12,7 +14,6 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)')
 const connection = navigator.connection
 const playbackDeadline = 8000
-const minimumWideDownlink = 3.5
 const minimumUhdWidth = 3200
 // Chromium reports at most 10 Mbps. The 4K encode peaks at 5.2 Mbps.
 const minimumUhdDownlink = 10
@@ -39,10 +40,15 @@ const posterReady = () => poster.complete &&
 
 function updateControls() {
   const focused = document.activeElement
-  const hideStop = !hasMediaArea || playbackFinished || video.ended || !video.hasAttribute('data-presented')
+  const presented = video.hasAttribute('data-presented')
   // The container query reports fit so focus can move before either panel is hidden.
-  const showAddresses = Boolean(addresses && playbackFinished &&
+  const panelsFit = Boolean(addresses &&
     getComputedStyle(addresses).getPropertyValue('--hero-addresses-fit').trim() !== '0')
+  const showAddresses = panelsFit && playbackFinished
+  const hideStop = !hasMediaArea || playbackFinished || video.ended || !(presented || (attempt && panelsFit))
+  const actionLabel = presented ? stopButton.dataset.stopLabel : stopButton.dataset.locationsLabel
+  if (stopButton.getAttribute('aria-label') !== actionLabel) stopButton.setAttribute('aria-label', actionLabel)
+  progress.hidden = !hasMediaArea || !attempt?.download
   const addressToFocus = showAddresses && (focused === locationsLink || (hideStop && focused === stopButton))
     ? addresses.querySelector('a')
     : null
@@ -67,10 +73,11 @@ function updateControls() {
 
 function stop({ interrupted = false } = {}) {
   if (!attempt || video.ended) return
-  if (interrupted && !video.hasAttribute('data-presented')) autoStarted = false
-  const { deadline } = attempt
+  if (interrupted && !playbackFinished && !video.hasAttribute('data-presented')) autoStarted = false
+  const { deadline, download } = attempt
   attempt = undefined
   clearTimeout(deadline)
+  download?.abort()
   showPoster()
 }
 
@@ -78,8 +85,12 @@ function showPoster() {
   video.pause()
   video.removeAttribute('data-presented')
   updateControls()
-  video.removeAttribute('src')
-  video.load()
+  const source = video.getAttribute('src')
+  if (source) {
+    video.removeAttribute('src')
+    video.load()
+    URL.revokeObjectURL(source)
+  }
 }
 
 function loseHeldFrame() {
@@ -143,23 +154,37 @@ function requestPlayback(current) {
 }
 
 function selectVideoSource() {
-  const { compactSrc, wideSrc, uhdSrc } = video.dataset
-  const width = video.clientWidth
-  if (!desktopPointer.matches || width <= 720 || connection?.effectiveType === '3g') return compactSrc
-  const downlink = connection?.downlink
-  if (!Number.isFinite(downlink) || downlink <= 0) return wideSrc
-  if (downlink < minimumWideDownlink) return compactSrc
-  if (width * window.devicePixelRatio >= minimumUhdWidth &&
-      connection.effectiveType === '4g' && downlink >= minimumUhdDownlink) return uhdSrc
+  const { wideSrc, uhdSrc } = video.dataset
+  if (desktopPointer.matches && video.clientWidth * window.devicePixelRatio >= minimumUhdWidth &&
+      connection?.effectiveType === '4g' && connection.downlink >= minimumUhdDownlink) return uhdSrc
   return wideSrc
 }
 
-function start() {
-  const current = { pausedForVisibility: false }
+async function start() {
+  const current = { pausedForVisibility: false, download: new AbortController() }
   attempt = current
+  progress.removeAttribute('value')
+  updateControls()
+  try {
+    const { clip, discard } = await loadHeroClip(selectVideoSource(), current.download, progress)
+    current.clip = clip
+    current.discardClip = discard
+  } catch {
+    if (attempt === current) stop()
+    return
+  }
+  if (attempt !== current) return
+  current.download = undefined
+  if (playbackFinished) attempt = undefined
+  updateControls()
+  updatePlayback()
+}
+
+function prepareVideo(current) {
   video.muted = true
   armDeadline(current)
-  video.src = selectVideoSource()
+  video.src = URL.createObjectURL(current.clip)
+  current.clip = undefined
 }
 
 function updatePlayback() {
@@ -167,11 +192,13 @@ function updatePlayback() {
     restoreHeldFrame()
     return
   }
-  if (playbackFinished || video.ended) return
+  if (video.ended) return
   if (!motionAllowed()) {
     stop({ interrupted: true })
     return
   }
+  // An early click reveals the locations and lets the download fill the cache.
+  if (playbackFinished) return
   if (attempt) {
     if (!visible()) {
       if (!video.hasAttribute('data-presented')) {
@@ -181,6 +208,8 @@ function updatePlayback() {
         clearDeadline(attempt)
         video.pause()
       }
+    } else if (attempt.clip) {
+      prepareVideo(attempt)
     } else if (attempt.pausedForVisibility) {
       attempt.pausedForVisibility = false
       requestPlayback(attempt)
@@ -234,12 +263,23 @@ video.addEventListener('ended', () => {
 })
 video.addEventListener('error', () => {
   if (!video.error) return
+  if (attempt && [MediaError.MEDIA_ERR_DECODE, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED].includes(video.error.code)) {
+    attempt.discardClip?.()
+  }
   if (heldFrame) loseHeldFrame()
   else stop()
 })
-stopButton.addEventListener('click', finishPlayback)
+stopButton.addEventListener('click', () => {
+  if (video.hasAttribute('data-presented')) {
+    finishPlayback()
+    return
+  }
+  playbackFinished = true
+  if (attempt?.download) updateControls()
+  else stop()
+})
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && visible() && !video.ended) stop()
+  if (event.key === 'Escape' && visible() && video.hasAttribute('data-presented')) stop()
 })
 
 poster.addEventListener('load', preparePoster)

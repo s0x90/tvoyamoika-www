@@ -164,6 +164,17 @@ main:focus { outline: none; }
 .hero-media :is(img, video) { object-position: center 45%; }
 .hero-media video[data-presented] { z-index: 2; }
 
+.hero-progress {
+  position: absolute;
+  z-index: 4;
+  inset-inline: 0;
+  inset-block-end: 0;
+  inline-size: var(--hero-frame-width);
+  block-size: .5rem;
+  margin-inline: auto;
+  accent-color: var(--wash-brand);
+}
+
 @media (min-width: 64rem) {
   .hero { --hero-framing-height: calc(100vw / var(--hero-frame-ratio)); }
 }
@@ -187,8 +198,7 @@ main:focus { outline: none; }
   box-shadow: inset 0 0 0 9px black;
 }
 
-.hero-stop:focus-visible::after {
-  content: attr(aria-label);
+.hero-stop::after {
   position: absolute;
   inset-block-start: 100%;
   inset-inline: 0;
@@ -204,6 +214,19 @@ main:focus { outline: none; }
   background: black;
   color: white;
   font: inherit;
+}
+
+.hero-stop:focus-visible::after,
+.hero-progress:not([hidden]) + .hero-stop:not([hidden])::after {
+  content: attr(aria-label);
+}
+
+.hero-progress:not([hidden]) + .hero-stop:not([hidden])::after {
+  inset-block-start: var(--hero-panel-inset);
+  inset-inline: auto calc((100% - var(--hero-frame-width)) / 2 + var(--hero-panel-inset));
+  max-inline-size: calc(var(--hero-frame-width) - 2 * var(--hero-panel-inset));
+  font-size: .875rem;
+  font-weight: 650;
 }
 
 .hero-addresses, .hero-map {

@@ -114,7 +114,8 @@ export function makeApp({
   app.get('/', (_req, res) => {
     const locations = content.list('locations', true)
     const mapEmbedUrl = locationsMapEmbedUrl(locations)
-    if (locations.length) res.set('Content-Security-Policy', basePolicy + '; frame-src ' + yandexMapsOrigin)
+    const mapPolicy = locations.length ? '; frame-src ' + yandexMapsOrigin : ''
+    res.set('Content-Security-Policy', basePolicy + "; media-src 'self' blob:" + mapPolicy)
     res.set('Cache-Control', 'no-cache').render('home', {
       programs: content.list('programs', true),
       locations,

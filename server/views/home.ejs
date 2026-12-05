@@ -5,7 +5,7 @@
     title: brand.name + ' — мойка самообслуживания',
     description: 'Программы мойки, пошаговая инструкция и адреса моек самообслуживания «Твоя Мойка».'
   }) %>
-  <script type="module" src="/static/hero-motion.js?v=22"></script>
+  <script type="module" src="/static/hero-motion.js?v=24"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
@@ -26,10 +26,11 @@
           </picture>
           <video preload="metadata" muted playsinline disablepictureinpicture disableremoteplayback aria-hidden="true"
             data-hero-video
-            data-compact-src="/static/media/hero-compact.24ce80a4390d.mp4"
             data-wide-src="/static/media/hero-wide.81da473a2c85.mp4"
             data-uhd-src="/static/media/hero-uhd.921118e8fd3f.mp4"></video>
-          <button type="button" class="hero-stop" data-hero-stop aria-label="Остановить видео" hidden></button>
+          <progress class="hero-progress" data-hero-progress max="1" aria-label="Загрузка видео" hidden></progress>
+          <button type="button" class="hero-stop" data-hero-stop data-stop-label="Остановить видео"
+            data-locations-label="Показать адреса моек" hidden></button>
           <% if (locations.length) { %>
             <nav class="hero-addresses" data-hero-addresses aria-labelledby="hero-addresses-title" hidden>
               <h2 id="hero-addresses-title">
