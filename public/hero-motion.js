@@ -23,7 +23,8 @@ let inView = false
 let hasMediaArea = false
 let paintedPoster
 let autoStarted = false
-let playbackCompleted = false
+let playbackFinished = false
+let heldTime
 let mapPosition
 let attempt
 
@@ -36,9 +37,9 @@ const posterReady = () => poster.complete &&
 
 function updateControls() {
   const focused = document.activeElement
-  const hideStop = !hasMediaArea || video.ended || !video.hasAttribute('data-presented')
+  const hideStop = !hasMediaArea || playbackFinished || video.ended || !video.hasAttribute('data-presented')
   // The container query reports fit so focus can move before either panel is hidden.
-  const showAddresses = Boolean(addresses && playbackCompleted &&
+  const showAddresses = Boolean(addresses && playbackFinished &&
     getComputedStyle(addresses).getPropertyValue('--hero-addresses-fit').trim() !== '0')
   const addressToFocus = showAddresses && (focused === locationsLink || (hideStop && focused === stopButton))
     ? addresses.querySelector('a')
@@ -86,6 +87,16 @@ function clearDeadline(current) {
   current.deadline = undefined
 }
 
+function finishPlayback() {
+  if (attempt) clearDeadline(attempt)
+  attempt = undefined
+  playbackFinished = true
+  video.pause()
+  if (!video.ended) heldTime = video.currentTime
+  if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) video.setAttribute('data-presented', '')
+  updateControls()
+}
+
 function requestPlayback(current) {
   armDeadline(current)
   video.play().catch((error) => {
@@ -114,11 +125,11 @@ function start() {
 }
 
 function updatePlayback() {
+  if (playbackFinished || video.ended) return
   if (!motionAllowed()) {
     stop({ interrupted: true })
     return
   }
-  if (video.ended) return
   if (attempt) {
     if (!visible()) {
       if (!video.hasAttribute('data-presented')) {
@@ -162,6 +173,8 @@ video.addEventListener('playing', () => {
   if (attempt && video.hasAttribute('data-presented')) clearDeadline(attempt)
 })
 video.addEventListener('timeupdate', () => {
+  // WebKit can reset a paused clip to its opening frame after it leaves the viewport.
+  if (heldTime && video.currentTime === 0 && !video.seeking) video.currentTime = heldTime
   if (!attempt || !visible() || video.paused || video.currentTime === 0 ||
       video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.hasAttribute('data-presented')) return
   video.setAttribute('data-presented', '')
@@ -172,17 +185,12 @@ video.addEventListener('waiting', () => {
   if (attempt && !video.paused) armDeadline(attempt)
 })
 video.addEventListener('ended', () => {
-  if (attempt) {
-    clearDeadline(attempt)
-    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) video.setAttribute('data-presented', '')
-  }
-  if (video.ended) playbackCompleted = true
-  updateControls()
+  if (video.ended) finishPlayback()
 })
 video.addEventListener('error', () => {
   if (video.error) stop()
 })
-stopButton.addEventListener('click', () => stop())
+stopButton.addEventListener('click', finishPlayback)
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && visible() && !video.ended) stop()
 })

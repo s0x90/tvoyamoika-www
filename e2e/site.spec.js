@@ -219,7 +219,8 @@ test.describe('hero motion on touch', () => {
     await expectLinkBelowMedia(locationsLink, video)
     await locationsLink.tap({ trial: true })
     await stopButton.tap()
-    await expect(video).not.toHaveAttribute('src')
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(video).toHaveAttribute('data-presented', '')
     await expect(stopButton).toHaveCount(0)
     await locationsLink.tap()
     await expect(page).toHaveURL(/#locations$/)
@@ -406,6 +407,54 @@ test.describe('hero motion on desktop', () => {
     await expect.poll(() => poster.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0)
     const video = page.locator('[data-hero-video]')
     await expect(video).toHaveAttribute('data-presented', '')
+  })
+
+  test('holds the clicked frame while the addresses and map fade in', async ({ page, request }) => {
+    const assertNoPageErrors = checkPageErrors(page)
+    const headers = { [adminRequestHeader]: '1' }
+    await expect(await request.post('/admin/api/session', { headers, data: credentials })).toBeOK()
+    await expect(await request.post('/admin/api/content/locations', {
+      headers: { ...headers, [idempotencyHeader]: randomUUID() },
+      data: { ...location, coordinates: '54.740482, 55.798394', published: true },
+    })).toBeOK()
+    await page.route('https://yandex.ru/map-widget/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Map' }))
+    await setConnection(page)
+    await page.goto('/')
+
+    const video = page.locator('[data-hero-video]')
+    const stopButton = page.getByRole('button', { name: 'Остановить видео' })
+    const addresses = page.locator('[data-hero-addresses]')
+    const map = page.locator('[data-hero-map]')
+    await expect(addresses).toBeHidden()
+    await expect(map).toBeHidden()
+    await expect(stopButton).toBeVisible()
+    await video.evaluate((clip) => {
+      document.querySelector('[data-hero-stop]').addEventListener('click', () => {
+        clip.dataset.clickedAt = clip.currentTime
+      }, { capture: true, once: true })
+    })
+    await stopButton.click()
+
+    const clickedAt = Number(await video.getAttribute('data-clicked-at'))
+    expect(clickedAt).toBeGreaterThan(0)
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(video).toHaveJSProperty('ended', false)
+    await expect(video).toHaveAttribute('data-presented', '')
+    await expect(stopButton).toHaveCount(0)
+    for (const panel of [addresses, map]) {
+      await expect(panel).toHaveCSS('animation-name', 'hero-panel-in')
+      await expect(panel).toHaveCSS('opacity', '1')
+    }
+    await expect(page.locator('[data-hero-map-frame]')).toHaveAttribute('src', /map-widget/)
+    await page.locator('#locations').scrollIntoViewIfNeeded()
+    await expect(video).not.toBeInViewport()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(video).toBeInViewport()
+    await expect(video).toHaveAttribute('src', clipUrl)
+    await expect(video).toHaveAttribute('data-presented', '')
+    expect(await video.evaluate((clip) => clip.currentTime)).toBeCloseTo(clickedAt, 1)
+    assertNoPageErrors()
   })
 
   test('reveals the addresses and map after playback, then zooms to a selected wash', async ({ page, request }) => {
@@ -657,7 +706,8 @@ test.describe('hero motion on desktop', () => {
       await expect(stopButton).toHaveCSS('outline-style', 'solid')
       expect(await readVisibleLabel()).toBe('"Остановить видео"')
       await page.keyboard.press(key)
-      await expect(video).not.toHaveAttribute('src')
+      await expect(video).toHaveJSProperty('paused', true)
+      await expect(video).toHaveAttribute('data-presented', '')
       await expect(stopButton).toHaveCount(0)
       await expect(locationsLink).toBeFocused()
     })
