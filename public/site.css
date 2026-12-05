@@ -571,8 +571,19 @@ main:focus { outline: none; }
   }
   .wordmark img { width: 2rem; height: 2rem; }
   .account-link { padding-inline: .65rem; font-size: .82rem; }
-  .header-nav { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; flex-wrap: wrap; gap: 0 .25rem; font-size: .86rem; }
-  .header-nav a { gap: .25rem; min-height: var(--action-min-height); padding-block: .4rem; }
+  .header-nav { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; flex-wrap: wrap; gap: 0 1rem; font-size: .86rem; }
+  .header-nav a { min-height: var(--action-min-height); }
+}
+
+@media (max-width: 45em), (max-width: 720px) {
+  .header-nav a {
+    flex-direction: column;
+    justify-content: center;
+    gap: .15rem;
+    padding-block: .25rem;
+    line-height: 1.15;
+  }
+  .header-nav .icon { width: .875rem; height: .875rem; }
 }
 
 @media (max-width: 600px) {
