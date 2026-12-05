@@ -119,7 +119,7 @@ main:focus { outline: none; }
   --hero-panel-inset: .75rem;
   --hero-addresses-preferred-width: clamp(26rem, 36vw, 35rem);
   --hero-addresses-width: min(var(--hero-addresses-preferred-width), calc(var(--hero-frame-width) - 2 * var(--gutter)));
-  --hero-map-max-height: 39rem;
+  --hero-map-max-height: 52rem;
   --hero-viewport-height: 100vh;
   --hero-stop-label-height: 2rem;
   --hero-media-space: calc(var(--hero-viewport-height) - var(--hero-header-space) - var(--hero-stop-label-height) - var(--primary-action-min-height) - 1rem);
@@ -285,7 +285,7 @@ main:focus { outline: none; }
 
 .hero-map {
   inline-size: min(var(--rail), calc(100% - 2 * var(--gutter)));
-  block-size: clamp(26rem, 75vw, var(--hero-map-max-height));
+  block-size: clamp(30rem, calc(var(--hero-viewport-height) * .6), var(--hero-map-max-height));
   margin: var(--hero-panel-inset) auto 0;
 }
 
@@ -318,6 +318,7 @@ main:focus { outline: none; }
 
 @media (min-width: 57rem) and (min-height: 40rem) {
   .hero {
+    --hero-addresses-preferred-width: clamp(19rem, 27vw, 30rem);
     --hero-addresses-width: min(var(--hero-addresses-preferred-width), calc(var(--hero-frame-width) / 2 - var(--gutter) - var(--hero-panel-inset)));
   }
 
@@ -326,7 +327,7 @@ main:focus { outline: none; }
     z-index: 3;
     inset-inline-start: calc((100% - var(--hero-frame-width)) / 2 + var(--gutter));
     inset-block-start: var(--hero-panel-inset);
-    inline-size: min(54vw, 56rem, calc(var(--hero-frame-width) - var(--hero-addresses-width) - 2 * var(--gutter) - 2 * var(--hero-panel-inset)));
+    inline-size: min(66vw, 68rem, calc(var(--hero-frame-width) - var(--hero-addresses-width) - 2 * var(--gutter) - 2 * var(--hero-panel-inset)));
     block-size: min(var(--hero-map-max-height), calc(var(--hero-media-height) - 2 * var(--hero-panel-inset)));
     margin: 0;
   }
@@ -338,7 +339,7 @@ main:focus { outline: none; }
 
 @media (max-width: 720px) {
   .hero-addresses { max-block-size: 72%; }
-  .hero-map { inline-size: calc(100% - 2 * var(--hero-panel-inset)); }
+  .hero-map { inline-size: calc(100% - 1rem); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
