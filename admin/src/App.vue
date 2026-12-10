@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { KeepAlive, onMounted, ref } from 'vue'
 import { VAlert } from 'vuetify/components/VAlert'
 import { VApp } from 'vuetify/components/VApp'
 import { VBtn } from 'vuetify/components/VBtn'
@@ -85,8 +85,10 @@ onMounted(restoreSession)
               :aria-controls="'panel-' + key"
             >{{ section.tab }}</VTab>
           </VTabs>
-          <CompanyEditor v-if="collection === 'company'" @signed-out="signedOut" />
-          <CatalogEditor v-else :key="collection" :collection="collection" @signed-out="signedOut" />
+          <KeepAlive>
+            <CompanyEditor v-if="collection === 'company'" @signed-out="signedOut" />
+          </KeepAlive>
+          <CatalogEditor v-if="collection !== 'company'" :key="collection" :collection="collection" @signed-out="signedOut" />
         </template>
         <LoginForm v-else-if="!loading && !problem" @signed-in="user = $event" />
       </div>

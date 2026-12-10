@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { catalog, maxCatalogPosition, parseCoordinates } from '../shared/catalog.js'
-import { company, needsCompanyName } from '../shared/company.js'
+import { company, needsCompanyName, readCompanyField } from '../shared/company.js'
 
 const starterPrograms = [
   ['Активная пена', 'Размягчает дорожную грязь перед основной мойкой.', 'foam'],
@@ -199,8 +199,8 @@ export function readCompanySubmission(body) {
   if (!body || !validRevision(body.revision)) return null
   const content = {}
   for (const field of company.fields) {
-    const value = readText(body[field.key], field)
-    if (value === null) return null
+    const { value, error } = readCompanyField(field, body[field.key])
+    if (error) return null
     content[field.key] = value
   }
   if (needsCompanyName(content)) return null
