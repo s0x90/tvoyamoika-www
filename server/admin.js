@@ -3,7 +3,8 @@ import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { adminRequestHeader, idempotencyHeader } from '../shared/admin-contract.js'
 import { catalog } from '../shared/catalog.js'
-import { readSubmission } from './content.js'
+import { company } from '../shared/company.js'
+import { readCompanySubmission, readSubmission } from './content.js'
 
 const cookieName = 'tvoyamoika_admin'
 const sessionLifetime = 8 * 60 * 60 * 1000
@@ -82,6 +83,15 @@ export function adminApi(content, { user, password, secureCookies }) {
   router.delete('/session', (req, res) => {
     sessions.delete(req.adminToken)
     res.clearCookie(cookieName, cookie).status(204).end()
+  })
+
+  router.get(company.endpoint, (_req, res) => res.json(content.company()))
+  router.put(company.endpoint, parseJson, (req, res) => {
+    const submission = readCompanySubmission(req.body)
+    if (!submission) return failure(res, 400, 'Проверьте поля формы.')
+    const saved = content.updateCompany(submission)
+    if (!saved) return failure(res, 409, 'Реквизиты уже изменились. Загрузите сохранённые реквизиты перед повторным сохранением.')
+    res.json(saved)
   })
 
   router.param('collection', (_req, res, next, collection) => {

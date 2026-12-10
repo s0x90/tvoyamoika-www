@@ -1445,6 +1445,42 @@ test('signs in, persists a draft, publishes it, and signs out', async ({ page, r
   assertNoPageErrors()
 })
 
+test('saves footer details in admin and renders them on mobile without JavaScript', async ({ page, browser, baseURL }) => {
+  const assertNoPageErrors = checkPageErrors(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/admin')
+  await signIn(page)
+  const tab = page.getByRole('tab', { name: 'Реквизиты' })
+  await tab.click()
+  const panel = page.getByRole('tabpanel', { name: 'Реквизиты' })
+  const name = 'ООО «Тестовая мойка»'
+  const address = '450000, Республика Башкортостан, г. Уфа, ул. Тестовая, д. 1'
+  await panel.getByLabel('Название компании').fill(name)
+  await panel.getByLabel('ИНН', { exact: true }).fill('0123456789')
+  await panel.getByLabel('Юридический адрес').fill(address)
+  await panel.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(panel.getByRole('status')).toHaveText('Реквизиты сохранены.')
+  await page.reload()
+  await tab.click()
+  await expect(panel.getByLabel('Название компании')).toHaveValue(name)
+  await expect(panel.getByLabel('Юридический адрес')).toHaveValue(address)
+  assertNoPageErrors()
+
+  const publicPage = await browser.newPage({ baseURL, javaScriptEnabled: false, viewport: { width: 320, height: 844 } })
+  try {
+    await publicPage.goto('/')
+    const footer = publicPage.getByRole('contentinfo')
+    await expect(footer.getByText(name)).toBeVisible()
+    await expect(footer.getByText('0123456789')).toBeVisible()
+    await expect(footer.getByText(address)).toBeVisible()
+    expect(await footer.evaluate((element) => element.scrollWidth)).toBe(320)
+    await footer.getByRole('link', { name: 'Частые вопросы' }).click()
+    await expect(publicPage).toHaveURL(/#faq$/)
+  } finally {
+    await publicPage.close()
+  }
+})
+
 test('reconciles a committed create after losing the response and reloading', async ({ page }) => {
   await page.goto('/admin')
   await signIn(page)

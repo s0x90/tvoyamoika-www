@@ -58,6 +58,8 @@ If a deployment is interrupted, rerun the installer or updater to recover the pe
 
 The map release upgrades the catalog to version 4. Restoring an image from before that release requires a compatible catalog snapshot because the older admin would discard saved coordinates when editing a location.
 
+Catalog version 5 stores the footer company details. Restoring a version 4 image requires restoring its catalog snapshot.
+
 After verifying a release, retain the current image and the newest complete recovery directory. A pending deployment also needs the paths recorded in `data/deploy/pending`. Inspect `data/deploy/recovery.*/image` before removing retired images with `docker image rm <unused-image-tag>`. Remove only the corresponding retired `image`, `content.sqlite`, and `settings` files and their now empty directory.
 
 ## Publish a release image
@@ -105,6 +107,8 @@ Alternatively, switch the existing production checkout to a trusted revision who
 The dev site opens at <http://127.0.0.1:8087/>. The script creates `.env.dev` on first run and uses a separate Compose project and SQLite volume. Set `ADMIN_PASSWORD` in `.env.dev` to enable the dev admin. The `watch` command runs in the foreground. The dev containers keep running until you run `./dev.sh down`.
 
 ## Manage content
+
+In `/admin`, open «Реквизиты» to edit the company name, ИНН, КПП, ОГРН or ОГРНИП, and legal address. Saved details appear in the homepage footer. Only the company name is needed to show the block. Clear all fields and save to remove it.
 
 Use «Адреса» to add a location with its locality and street address or landmark. Hours are optional. Paste a pair such as `54.123456, 55.123456` into «Координаты» in latitude, longitude order. Enable «Показывать на сайте» to publish the entry. Published entries with coordinates link to their exact pin and appear on the embedded Yandex map when the full set fits in the widget URL. Published entries with an empty coordinate field link to an address search. Drafts stay in the admin.
 

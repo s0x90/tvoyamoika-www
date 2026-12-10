@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { openContent, readSubmission } from '../server/content.js'
+import { openContent, readCompanySubmission, readSubmission } from '../server/content.js'
 import { catalog, maxCatalogPosition } from '../shared/catalog.js'
 import { location, temporaryDirectory } from './fixtures.js'
 
@@ -131,7 +131,7 @@ test('upgrades catalog v2 without duplicating drying programs or publishing a hi
     const existing = { title, description: 'Описание', icon: 'drop', tariff: '25 ₽/мин' }
     try {
       // Versions 2 through 4 share the same table schema.
-      db.exec('PRAGMA user_version = 2; DELETE FROM entries;')
+      db.exec('PRAGMA user_version = 2; DROP TABLE company_details; DELETE FROM entries;')
       db.prepare(`
         INSERT INTO entries (collection, content, published, position, revision)
         VALUES ('programs', ?, ?, ?, 2)
@@ -188,16 +188,16 @@ test('advances catalog v3 without rewriting its entries and persists coordinates
 
   const storage = new DatabaseSync(path)
   directory.beforeRemoval(() => storage.close())
-  storage.exec('PRAGMA user_version = 3')
-  const storedSchema = storage.prepare('PRAGMA schema_version').get().schema_version
+  storage.exec('PRAGMA user_version = 3; DROP TABLE company_details;')
+  const inspectEntrySchema = storage.prepare("SELECT sql FROM sqlite_schema WHERE tbl_name = 'entries' ORDER BY name")
+  const storedSchema = inspectEntrySchema.all()
   const inspectEntries = storage.prepare('SELECT * FROM entries ORDER BY id')
   const storedEntries = inspectEntries.all()
   const upgraded = openContent(path)
   const firstLocation = legacyLocations[0]
   const coordinates = '54.740482, 55.798394'
   try {
-    assert.equal(storage.prepare('PRAGMA user_version').get().user_version, 4)
-    assert.equal(storage.prepare('PRAGMA schema_version').get().schema_version, storedSchema)
+    assert.deepEqual(inspectEntrySchema.all(), storedSchema)
     assert.deepEqual(inspectEntries.all(), storedEntries)
     assert.deepEqual(upgraded.list('locations'), legacyLocations)
     assert.deepEqual(upgraded.list('programs'), legacyPrograms)
@@ -214,6 +214,41 @@ test('advances catalog v3 without rewriting its entries and persists coordinates
   assert.deepEqual(reopened.list('locations', true), [{
     ...content, id: firstLocation.id, position, published: true, revision: firstLocation.revision + 1, coordinates,
   }])
+})
+
+test('upgrades catalog v4 and persists company details without modifying the catalog', async (t) => {
+  const directory = await temporaryDirectory(t)
+  const path = join(directory.path, 'v4.sqlite')
+  const initial = openContent(path)
+  const programs = initial.list('programs')
+  const entry = initial.create('locations', readSubmission('locations', {
+    ...location, coordinates: '54.740482, 55.798394',
+  }, false), randomUUID()).entry
+  initial.close()
+
+  const storage = new DatabaseSync(path)
+  storage.exec('PRAGMA user_version = 4; DROP TABLE company_details;')
+  storage.close()
+
+  const upgraded = openContent(path)
+  let saved
+  try {
+    const empty = upgraded.company()
+    assert.deepEqual(empty, { name: '', inn: '', kpp: '', ogrn: '', address: '', revision: 1 })
+    saved = upgraded.updateCompany(readCompanySubmission({ ...empty, name: 'ООО «Мойка»' }))
+    assert.equal(saved.revision, 2)
+  } finally {
+    upgraded.close()
+  }
+
+  const reopened = openContent(path)
+  directory.beforeRemoval(reopened.close)
+  const reopenedStorage = new DatabaseSync(path, { readOnly: true })
+  directory.beforeRemoval(() => reopenedStorage.close())
+  assert.equal(reopenedStorage.prepare('PRAGMA user_version').get().user_version, 5)
+  assert.deepEqual(reopened.company(), saved)
+  assert.deepEqual(reopened.list('locations').map(({ createKey, ...row }) => row), [entry])
+  assert.deepEqual(reopened.list('programs'), programs)
 })
 
 test('refuses databases from a newer version and leaves their version intact', async (t) => {
