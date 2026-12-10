@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { adminPasswordMaxLength, adminPasswordMinLength, adminUserMaxLength } from '../shared/admin-contract.js'
 import { brand, colors } from '../shared/brand.js'
+import { company } from '../shared/company.js'
 import { adminApi } from './admin.js'
 import { openContent } from './content.js'
 import { heroMapOverview, locationMapEmbedUrl, locationMapUrl, locationsMapEmbedUrl, yandexMapsOrigin } from './yandex-maps.js'
@@ -12,6 +13,7 @@ import { heroMapOverview, locationMapEmbedUrl, locationMapUrl, locationsMapEmbed
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 const paletteCSS = ':root{' + Object.entries(colors).map(([key, value]) => `--wash-${key}:${value}`).join(';') + '}'
 const basePolicy = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:"
+const companyDetailFields = company.fields.filter(({ key }) => key !== 'name')
 
 function proxyAddresses(value) {
   if (!value.trim()) return false
@@ -113,10 +115,14 @@ export function makeApp({
 
   app.get('/', (_req, res) => {
     const locations = content.list('locations', true)
+    const companyInfo = content.company()
+    const companyDetails = companyDetailFields.filter(({ key }) => companyInfo[key])
     const mapEmbedUrl = locationsMapEmbedUrl(locations)
     const mapPolicy = locations.length ? '; frame-src ' + yandexMapsOrigin : ''
     res.set('Content-Security-Policy', basePolicy + "; media-src 'self' blob:" + mapPolicy)
     res.set('Cache-Control', 'no-cache').render('home', {
+      companyInfo,
+      companyDetails,
       programs: content.list('programs', true),
       locations,
       locationMapEmbedUrl,

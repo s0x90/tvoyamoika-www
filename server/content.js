@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { catalog, maxCatalogPosition, parseCoordinates } from '../shared/catalog.js'
+import { company, needsCompanyName, readCompanyField } from '../shared/company.js'
 
 const starterPrograms = [
   ['Активная пена', 'Размягчает дорожную грязь перед основной мойкой.', 'foam'],
@@ -11,8 +12,7 @@ const starterPrograms = [
   ['Осмос', 'Финальное ополаскивание очищенной водой уменьшает разводы.', 'osmosis'],
 ]
 
-// Version 4 protects coordinates in the location JSON. Older writers replace that JSON and drop the field.
-const schemaVersion = 4
+const schemaVersion = 5
 const starterProgramPositionStep = 10
 const insertStarterProgram = "INSERT INTO entries (collection, content, published, position) VALUES ('programs', ?, ?, ?)"
 
@@ -84,7 +84,17 @@ function migrate(db) {
     `)
   }
   if (version < 3) addDryingProgram(db)
-  // Version 4 advances the write-compatibility marker without rewriting any rows.
+  // Version 4 protected location coordinates without rewriting any rows.
+  if (version < 5) {
+    db.exec(`
+      CREATE TABLE company_details (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        content TEXT NOT NULL CHECK (json_valid(content)),
+        revision INTEGER NOT NULL DEFAULT 1
+      ) STRICT;
+      INSERT INTO company_details (id, content) VALUES (1, '{}');
+    `)
+  }
   if (version < schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion};`)
   db.exec('COMMIT;')
 }
@@ -114,6 +124,13 @@ function contentRepository(db) {
     WHERE collection = ? AND id = ? AND revision = ?
     RETURNING ${entryColumns}
   `)
+  const companyRecord = db.prepare('SELECT content, revision FROM company_details WHERE id = 1')
+  const updateCompany = db.prepare(`
+    UPDATE company_details SET content = ?, revision = revision + 1
+    WHERE id = 1 AND revision = ? RETURNING content, revision
+  `)
+  const emptyCompany = Object.fromEntries(company.fields.map(({ key }) => [key, '']))
+  const readCompany = ({ content, revision }) => ({ ...emptyCompany, ...JSON.parse(content), revision })
   const readEntry = ({ content, published, ...metadata }) => ({
     ...JSON.parse(content),
     ...metadata,
@@ -137,7 +154,18 @@ function contentRepository(db) {
       const entry = update.get(JSON.stringify(content), Number(preserveCoordinates), Number(published), position, collection, id, revision)
       return { entry: entry && readEntry(entry), exists: Boolean(entry ?? one.get(collection, id)) }
     },
-    ready: () => readiness.get(),
+    company: () => readCompany(companyRecord.get()),
+    updateCompany({ content, revision }) {
+      const serialized = JSON.stringify(content)
+      const saved = updateCompany.get(serialized, revision)
+      if (saved) return readCompany(saved)
+      const current = companyRecord.get()
+      return current.content === serialized ? readCompany(current) : null
+    },
+    ready() {
+      readiness.get()
+      if (!companyRecord.get()) throw new Error('Missing company details record')
+    },
     close: () => db.close(),
   }
 }
@@ -159,19 +187,39 @@ export function openContent(path) {
   }
 }
 
+function readText(value, { max, required }) {
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  return text.isWellFormed() && text.length <= max && (!required || text.length > 0) ? text : null
+}
+
+const validRevision = (revision) => Number.isSafeInteger(revision) && revision >= 1
+
+export function readCompanySubmission(body) {
+  if (!body || !validRevision(body.revision)) return null
+  const content = {}
+  for (const field of company.fields) {
+    const { value, error } = readCompanyField(field, body[field.key])
+    if (error) return null
+    content[field.key] = value
+  }
+  if (needsCompanyName(content)) return null
+  return { content, revision: body.revision }
+}
+
 export function readSubmission(collection, body, existing) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null
   if (typeof body.published !== 'boolean' || !Number.isInteger(body.position) ||
       body.position < 0 || body.position > maxCatalogPosition) return null
-  if (existing && (!Number.isSafeInteger(body.revision) || body.revision < 1)) return null
+  if (existing && !validRevision(body.revision)) return null
 
   const content = {}
-  for (const { key, max, required, options } of catalog[collection].fields) {
+  for (const field of catalog[collection].fields) {
+    const { key, options } = field
     // Omit empty coordinates so retries of older create requests keep their original fingerprint.
     if (key === 'coordinates' && body[key] === undefined) continue
-    if (typeof body[key] !== 'string') return null
-    const value = body[key].trim()
-    if (!value.isWellFormed() || value.length > max || (required && !value)) return null
+    const value = readText(body[key], field)
+    if (value === null) return null
     if (options && !options.some((option) => option.value === value)) return null
     if (key === 'coordinates') {
       if (!value) continue

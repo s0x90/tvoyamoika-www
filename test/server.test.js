@@ -136,6 +136,53 @@ test('keeps the public site available when admin sign-in is disabled', async (t)
   assert.equal((await request('/')).status, 200)
 })
 
+test('edits company details with a live session and renders only the saved fields in the footer', async (t) => {
+  const { admin, login, request } = await start(t)
+  const homepage = async () => (await request('/')).text()
+  assert.doesNotMatch(await homepage(), /footer-company/)
+  assert.equal((await admin('/company')).status, 401)
+  assert.equal((await admin('/company', { method: 'PUT', body: {} })).status, 401)
+  const cookie = await login()
+  const empty = await (await admin('/company', { cookie })).json()
+  const update = (body) => admin('/company', { method: 'PUT', body, cookie })
+  const named = { ...empty, name: 'Мойка' }
+  for (const body of [
+    {}, { ...empty, inn: '0123456789' }, { ...empty, name: 123 }, { ...empty, name: 'x'.repeat(181) },
+    { ...named, inn: '01234567890' }, { ...named, inn: '٠١٢٣٤٥٦٧٨٩' },
+    { ...named, kpp: '0123ab001' }, { ...named, kpp: '0123АB001' }, { ...named, kpp: 'A12345001' },
+    { ...named, ogrn: '01234567890123' }, { ...named, ogrn: '012345678901A' },
+    { ...named, address: 'x'.repeat(321) }, { ...named, address: 'д. \uD800' }, { ...named, address: 'д. \uDC00' },
+  ]) assert.equal((await update(body)).status, 400)
+
+  const details = {
+    ...empty, name: '  ООО «Мойка & сервис»  ', inn: ' 0123456789 ', kpp: ' 0123AB001 ',
+    ogrn: ' 0123456789012 ', address: 'г. Уфа, ул. Садовая, д. 1 🏢',
+  }
+  const response = await update(details)
+  assert.equal(response.status, 200)
+  const saved = await response.json()
+  assert.deepEqual(saved, {
+    name: 'ООО «Мойка & сервис»', inn: '0123456789', kpp: '0123AB001', ogrn: '0123456789012',
+    address: details.address, revision: empty.revision + 1,
+  })
+  assert.deepEqual(await (await update(details)).json(), saved)
+  assert.equal((await update({ ...details, address: 'Другой адрес' })).status, 409)
+  assert.deepEqual(await (await admin('/company', { cookie })).json(), saved)
+  const html = await homepage()
+  assert.match(html, /<p>ООО «Мойка &amp; сервис»<\/p>/)
+  assert.match(html, /<dt>ИНН<\/dt><dd>0123456789<\/dd>/)
+  assert.ok(html.includes(details.address))
+  assert.match(html, /<dt>КПП<\/dt><dd>0123AB001<\/dd>/)
+
+  const nameOnly = await update({ ...empty, name: saved.name, revision: saved.revision })
+  assert.equal(nameOnly.status, 200)
+  assert.doesNotMatch(await homepage(), /<dt>ИНН<\/dt>/)
+  assert.doesNotMatch(await homepage(), /<dt>КПП<\/dt>/)
+  const { revision } = await nameOnly.json()
+  assert.equal((await update({ ...empty, revision })).status, 200)
+  assert.doesNotMatch(await homepage(), /footer-company/)
+})
+
 test('rejects invalid catalog writes and returns an API 404 for missing entries and collections', async (t) => {
   const { admin, login, request } = await start(t)
   const cookie = await login()

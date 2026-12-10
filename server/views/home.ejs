@@ -154,8 +154,20 @@
     <div class="rail footer-inner">
       <%- include('parts/brand') %>
       <nav aria-label="Навигация в подвале"><%- include('parts/nav') %><a href="/#faq">Частые вопросы</a></nav>
-      <a href="<%= brand.accountUrl %>" hidden>Личный кабинет</a>
+      <a class="footer-account" href="<%= brand.accountUrl %>" hidden>Личный кабинет</a>
     </div>
+    <% if (companyInfo.name) { %>
+      <div class="rail footer-company">
+        <p><%= companyInfo.name %></p>
+        <% if (companyDetails.length) { %>
+          <dl>
+            <% for (const { key, label } of companyDetails) { %>
+              <div><dt><%= label %></dt><dd><%= companyInfo[key] %></dd></div>
+            <% } %>
+          </dl>
+        <% } %>
+      </div>
+    <% } %>
   </footer>
 </body>
 </html>

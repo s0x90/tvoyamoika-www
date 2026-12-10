@@ -1445,6 +1445,150 @@ test('signs in, persists a draft, publishes it, and signs out', async ({ page, r
   assertNoPageErrors()
 })
 
+test('saves footer details in admin and renders them on mobile without JavaScript', async ({ page, browser, baseURL }) => {
+  const assertNoPageErrors = checkPageErrors(page)
+  await page.addInitScript(() => { delete String.prototype.isWellFormed })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/admin')
+  await signIn(page)
+  const tab = page.getByRole('tab', { name: 'Реквизиты' })
+  await tab.click()
+  const panel = page.getByRole('tabpanel', { name: 'Реквизиты' })
+  const name = 'ООО «Тестовая мойка 🚗»'
+  const address = '450000, Республика Башкортостан, г. Уфа, ул. Тестовая, д. 1'
+  const inn = '012345678901'
+  const kpp = '0123A5001'
+  const ogrn = '012345678901234'
+  const innField = panel.getByLabel('ИНН', { exact: true })
+  const kppField = panel.getByLabel('КПП')
+  const ogrnField = panel.getByLabel('ОГРН / ОГРНИП')
+  const addressField = panel.getByLabel('Юридический адрес')
+  const save = panel.getByRole('button', { name: 'Сохранить', exact: true })
+  await panel.getByLabel('Название компании').fill(name)
+  await innField.fill('01234567890')
+  await kppField.fill('0123А5001')
+  await ogrnField.fill('01234567890123')
+  await expect(innField).toHaveAccessibleDescription('Введите 10 или 12 цифр.')
+  await expect(kppField).toHaveAccessibleDescription(/заглавные латинские буквы/)
+  await expect(ogrnField).toHaveAccessibleDescription('Введите 13 или 15 цифр.')
+  await expect(save).toBeDisabled()
+
+  await innField.fill('')
+  await page.keyboard.insertText(` ${inn} `)
+  await expect(innField).toHaveValue(` ${inn} `)
+  await kppField.fill(kpp)
+  await ogrnField.fill(ogrn)
+  await addressField.fill(address)
+  await save.click()
+  await expect(panel.getByRole('status')).toHaveText('Реквизиты сохранены.')
+  await page.reload()
+  await tab.click()
+  await expect(panel.getByLabel('Название компании')).toHaveValue(name)
+  await expect(addressField).toHaveValue(address)
+  await expect(innField).toHaveValue(inn)
+
+  const overlongAddress = `${address}, ${'корпус 123, '.repeat(24)}офис 42`
+  await addressField.fill('')
+  await page.keyboard.insertText(overlongAddress)
+  await expect(addressField).toHaveValue(overlongAddress)
+  await expect(addressField).toHaveAccessibleDescription('Допустимо не более 320 символов.')
+  await expect(save).toBeDisabled()
+  assertNoPageErrors()
+
+  const publicPage = await browser.newPage({ baseURL, javaScriptEnabled: false, viewport: { width: 320, height: 844 } })
+  try {
+    await publicPage.goto('/')
+    const footer = publicPage.getByRole('contentinfo')
+    await expect(footer.getByText(name)).toBeVisible()
+    await expect(footer.getByText(inn, { exact: true })).toBeVisible()
+    await expect(footer.getByText(kpp)).toBeVisible()
+    await expect(footer.getByText(ogrn)).toBeVisible()
+    await expect(footer.getByText(address)).toBeVisible()
+    await expect(footer.getByText('офис 42', { exact: false })).toHaveCount(0)
+    expect(await footer.evaluate((element) => element.scrollWidth)).toBe(320)
+    await footer.getByRole('link', { name: 'Частые вопросы' }).click()
+    await expect(publicPage).toHaveURL(/#faq$/)
+  } finally {
+    await publicPage.close()
+  }
+})
+
+test('keeps unsaved company details across tabs and clears them on sign-out', async ({ page }) => {
+  const assertNoPageErrors = checkPageErrors(page)
+  const endpoint = '/admin/api/company'
+  let loads = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === endpoint && request.method() === 'GET') loads++
+  })
+
+  await page.goto('/admin')
+  await signIn(page)
+  expect(loads).toBe(0)
+  const tab = page.getByRole('tab', { name: 'Реквизиты' })
+  const panel = page.getByRole('tabpanel', { name: 'Реквизиты' })
+  const name = panel.getByLabel('Название компании')
+  const save = panel.getByRole('button', { name: 'Сохранить', exact: true })
+  const conflict = panel.getByRole('alert').filter({ hasText: 'Реквизиты уже изменились.' })
+  const reset = conflict.getByRole('button', { name: 'Сбросить правки' })
+  const draftName = 'ООО «Мой черновик»'
+  const savedName = 'ООО «Другая мойка»'
+  await tab.click()
+  await name.fill(draftName)
+  expect(loads).toBe(1)
+
+  const headers = { [adminRequestHeader]: '1' }
+  const current = await page.request.get(endpoint, { headers })
+  await expect(current).toBeOK()
+  const changed = await page.request.put(endpoint, { headers, data: { ...await current.json(), name: savedName } })
+  await expect(changed).toBeOK()
+  await save.press('Enter')
+  await expect(conflict).toBeVisible()
+  await expect(reset).toBeFocused()
+
+  for (const section of ['Адреса', 'Программы']) {
+    await page.getByRole('tab', { name: section, exact: true }).click()
+    await expect(page.getByRole('tabpanel', { name: section })).toBeVisible()
+    await expect(panel).toBeHidden()
+    await tab.click()
+    await expect(name).toHaveValue(draftName)
+    await expect(conflict).toBeVisible()
+    await expect(save).toBeDisabled()
+    expect(loads).toBe(1)
+  }
+
+  await page.setViewportSize({ width: 320, height: 844 })
+  const session = await page.context().newCDPSession(page)
+  await session.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px')
+  await expect(reset).toHaveAccessibleDescription('Сброс заменит ваши правки сохранёнными реквизитами.')
+  await expect(name).toBeEditable()
+  await reset.scrollIntoViewIfNeeded()
+  await expect(reset).toBeInViewport({ ratio: 1 })
+  expect(await reset.evaluate((button) => {
+    const bounds = button.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(button)
+    return Array.from(range.getClientRects()).every(({ left, top, right, bottom }) => (
+      left >= bounds.left && top >= bounds.top && right <= bounds.right && bottom <= bounds.bottom
+    ))
+  })).toBe(true)
+  await reset.press('Enter')
+  await expect(name).toHaveValue(savedName)
+  await expect(name).toBeFocused()
+  await expect(save).toBeEnabled()
+  expect(loads).toBe(2)
+
+  await name.fill(draftName)
+  await page.getByRole('tab', { name: 'Адреса', exact: true }).click()
+  await page.getByRole('button', { name: 'Выйти' }).click()
+  await signIn(page)
+  expect(loads).toBe(2)
+  await tab.click()
+  await expect(name).toHaveValue(savedName)
+  expect(loads).toBe(3)
+  assertNoPageErrors()
+})
+
 test('reconciles a committed create after losing the response and reloading', async ({ page }) => {
   await page.goto('/admin')
   await signIn(page)

@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { KeepAlive, onMounted, ref } from 'vue'
 import { VAlert } from 'vuetify/components/VAlert'
 import { VApp } from 'vuetify/components/VApp'
 import { VBtn } from 'vuetify/components/VBtn'
@@ -8,7 +8,9 @@ import { VProgressLinear } from 'vuetify/components/VProgressLinear'
 import { VTab, VTabs } from 'vuetify/components/VTabs'
 import { brand } from '../../shared/brand.js'
 import { catalog } from '../../shared/catalog.js'
+import { company } from '../../shared/company.js'
 import CatalogEditor from './CatalogEditor.vue'
+import CompanyEditor from './CompanyEditor.vue'
 import LoginForm from './LoginForm.vue'
 import { adminRequest } from './api.js'
 
@@ -17,6 +19,7 @@ const collection = ref('locations')
 const loading = ref(true)
 const problem = ref('')
 const signingOut = ref(false)
+const sections = { ...catalog, company }
 
 function signedOut() {
   user.value = ''
@@ -75,14 +78,17 @@ onMounted(restoreSession)
         <template v-if="user">
           <VTabs v-model="collection" color="primary" aria-label="Разделы панели">
             <VTab
-              v-for="(section, key) in catalog"
+              v-for="(section, key) in sections"
               :id="'tab-' + key"
               :key="key"
               :value="key"
               :aria-controls="'panel-' + key"
             >{{ section.tab }}</VTab>
           </VTabs>
-          <CatalogEditor :key="collection" :collection="collection" @signed-out="signedOut" />
+          <KeepAlive>
+            <CompanyEditor v-if="collection === 'company'" @signed-out="signedOut" />
+          </KeepAlive>
+          <CatalogEditor v-if="collection !== 'company'" :key="collection" :collection="collection" @signed-out="signedOut" />
         </template>
         <LoginForm v-else-if="!loading && !problem" @signed-in="user = $event" />
       </div>
